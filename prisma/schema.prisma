@@ -1,0 +1,444 @@
+// NextGen Education Services CRM — data model
+// No financial / payment / commission entities by design (see docs/PROJECT_SPEC.md).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────────── Enums ─────────────────────────────
+
+enum Role {
+  SUPER_ADMIN
+  CENTER_ADMIN
+  COUNSELOR
+  PARTNER
+}
+
+enum LeadSource {
+  META_ADS
+  FACEBOOK
+  INSTAGRAM
+  WEBSITE
+  WHATSAPP
+  GOOGLE
+  ORGANIC
+  STUDENT_REFERRAL
+  BUSINESS_PARTNER
+  CALLING
+  WALK_IN
+  OTHER
+}
+
+enum StudyMode {
+  ONLINE
+  DISTANCE
+  REGULAR
+}
+
+enum Priority {
+  HOT
+  WARM
+  COLD
+}
+
+enum StageCategory {
+  OPEN
+  WON
+  LOST
+}
+
+enum ActivityType {
+  CALL
+  WHATSAPP
+  EMAIL
+  SMS
+  MEETING
+  NOTE
+  STATUS_CHANGE
+  PRIORITY_CHANGE
+  ASSIGNMENT
+  TRANSFER
+  FOLLOW_UP
+  SYSTEM
+}
+
+enum FollowUpType {
+  CALL
+  WHATSAPP
+  EMAIL
+  MEETING
+  VISIT
+}
+
+enum FollowUpStatus {
+  PENDING
+  DONE
+  CANCELLED
+}
+
+enum DocumentType {
+  MARKSHEET_10
+  MARKSHEET_12
+  GRADUATION
+  POST_GRADUATION
+  ID_PROOF
+  PHOTO
+  MIGRATION
+  OTHER
+}
+
+// ───────────────────────────── Organisation ─────────────────────────────
+
+model Center {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  name      String
+  city      String?
+  state     String?
+  address   String?
+  phone     String?
+  email     String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users   User[]
+  leads   Lead[]
+  targets Target[]
+}
+
+model User {
+  id                 String    @id @default(cuid())
+  name               String
+  email              String    @unique
+  phone              String?
+  passwordHash       String
+  role               Role
+  centerId           String?
+  center             Center?   @relation(fields: [centerId], references: [id])
+  isActive           Boolean   @default(true)
+  // fine-grained flags (spec: "if authorized")
+  canCreateLeads     Boolean   @default(true)
+  canUploadDocuments Boolean   @default(false)
+  // partner-only
+  organizationName   String?
+  lastLoginAt        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  assignedLeads    Lead[]     @relation("LeadCounselor")
+  referredLeads    Lead[]     @relation("LeadPartner")
+  createdLeads     Lead[]     @relation("LeadCreator")
+  activities       Activity[]
+  followUps        FollowUp[] @relation("FollowUpAssignee")
+  createdFollowUps FollowUp[] @relation("FollowUpCreator")
+  auditLogs        AuditLog[]
+  documents        Document[]
+  targets          Target[]
+
+  @@index([role, centerId])
+}
+
+// ───────────────────────────── Masters ─────────────────────────────
+
+model University {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  shortName String?
+  city      String?
+  state     String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  offerings    UniversityCourse[]
+  leads        Lead[]
+  applications Application[]
+}
+
+model Course {
+  id             String   @id @default(cuid())
+  name           String   @unique // e.g. "MBA"
+  level          String? // UG / PG / Diploma / Certificate
+  durationMonths Int?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  specializations Specialization[]
+  offerings       UniversityCourse[]
+  leads           Lead[]
+  applications    Application[]
+}
+
+model Specialization {
+  id       String  @id @default(cuid())
+  name     String
+  courseId String
+  course   Course  @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  isActive Boolean @default(true)
+
+  leads        Lead[]
+  applications Application[]
+
+  @@unique([courseId, name])
+}
+
+model UniversityCourse {
+  id           String      @id @default(cuid())
+  universityId String
+  courseId     String
+  modes        StudyMode[]
+  university   University  @relation(fields: [universityId], references: [id], onDelete: Cascade)
+  course       Course      @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([universityId, courseId])
+}
+
+model AdmissionSession {
+  id        String    @id @default(cuid())
+  name      String    @unique // e.g. "January 2027"
+  startDate DateTime?
+  endDate   DateTime?
+  isActive  Boolean   @default(true)
+
+  leads        Lead[]
+  applications Application[]
+}
+
+model LeadStage {
+  id        String        @id @default(cuid())
+  key       String        @unique
+  name      String
+  order     Int
+  category  StageCategory @default(OPEN)
+  color     String        @default("slate")
+  isDefault Boolean       @default(false) // stage for new leads
+  isActive  Boolean       @default(true)
+
+  leads Lead[]
+}
+
+model AdmissionStage {
+  id       String        @id @default(cuid())
+  key      String        @unique
+  name     String
+  order    Int
+  category StageCategory @default(OPEN)
+  isActive Boolean       @default(true)
+
+  applications Application[]
+}
+
+model LostReason {
+  id       String  @id @default(cuid())
+  label    String  @unique
+  isActive Boolean @default(true)
+}
+
+// ───────────────────────────── Leads ─────────────────────────────
+
+model Lead {
+  id       String @id @default(cuid())
+  leadCode String @unique // NG-2026-000001
+
+  fullName      String
+  mobile        String
+  mobileNorm    String // last 10 digits — duplicate detection
+  whatsapp      String?
+  whatsappNorm  String?
+  email         String?
+  emailNorm     String?
+  city          String?
+  state         String?
+  qualification String?
+  passingYear   Int?
+
+  courseId         String?
+  course           Course?           @relation(fields: [courseId], references: [id])
+  specializationId String?
+  specialization   Specialization?   @relation(fields: [specializationId], references: [id])
+  universityId     String?
+  university       University?       @relation(fields: [universityId], references: [id])
+  sessionId        String?
+  session          AdmissionSession? @relation(fields: [sessionId], references: [id])
+  studyMode        StudyMode?
+
+  source       LeadSource @default(OTHER)
+  campaignName String?
+  utmSource    String?
+  utmMedium    String?
+  utmCampaign  String?
+
+  centerId    String
+  center      Center  @relation(fields: [centerId], references: [id])
+  counselorId String?
+  counselor   User?   @relation("LeadCounselor", fields: [counselorId], references: [id])
+  partnerId   String?
+  partner     User?   @relation("LeadPartner", fields: [partnerId], references: [id])
+  createdById String
+  createdBy   User    @relation("LeadCreator", fields: [createdById], references: [id])
+
+  stageId  String
+  stage    LeadStage @relation(fields: [stageId], references: [id])
+  priority Priority  @default(WARM)
+
+  lastContactedAt  DateTime?
+  nextFollowUpAt   DateTime?
+  careerGoals      String?
+  counsellingNotes String?
+  lostReason       String?
+
+  isDuplicate   Boolean @default(false)
+  duplicateOfId String?
+  duplicateOf   Lead?   @relation("LeadDuplicates", fields: [duplicateOfId], references: [id])
+  duplicates    Lead[]  @relation("LeadDuplicates")
+
+  consentSource String? // DPDP Act: how consent to contact was obtained
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime? // soft delete
+
+  activities   Activity[]
+  followUps    FollowUp[]
+  applications Application[]
+  documents    Document[]
+
+  @@index([centerId, deletedAt])
+  @@index([counselorId])
+  @@index([partnerId])
+  @@index([stageId])
+  @@index([source])
+  @@index([priority])
+  @@index([createdAt])
+  @@index([nextFollowUpAt])
+  @@index([mobileNorm])
+  @@index([whatsappNorm])
+  @@index([emailNorm])
+}
+
+model Activity {
+  id        String       @id @default(cuid())
+  leadId    String
+  lead      Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?        @relation(fields: [userId], references: [id])
+  type      ActivityType
+  outcome   String?
+  notes     String?
+  internal  Boolean      @default(true) // false = visible to referral partner
+  meta      Json?
+  createdAt DateTime     @default(now())
+
+  @@index([leadId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model FollowUp {
+  id           String         @id @default(cuid())
+  leadId       String
+  lead         Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  assignedToId String
+  assignedTo   User           @relation("FollowUpAssignee", fields: [assignedToId], references: [id])
+  createdById  String
+  createdBy    User           @relation("FollowUpCreator", fields: [createdById], references: [id])
+  dueAt        DateTime
+  type         FollowUpType   @default(CALL)
+  notes        String?
+  status       FollowUpStatus @default(PENDING)
+  outcome      String?
+  completedAt  DateTime?
+  createdAt    DateTime       @default(now())
+
+  @@index([assignedToId, status, dueAt])
+  @@index([leadId, status])
+}
+
+// ───────────────────────────── Admissions (Phase 2 UI) ─────────────────────────────
+
+model Application {
+  id               String            @id @default(cuid())
+  leadId           String
+  lead             Lead              @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  universityId     String
+  university       University        @relation(fields: [universityId], references: [id])
+  courseId         String
+  course           Course            @relation(fields: [courseId], references: [id])
+  specializationId String?
+  specialization   Specialization?   @relation(fields: [specializationId], references: [id])
+  sessionId        String?
+  session          AdmissionSession? @relation(fields: [sessionId], references: [id])
+  studyMode        StudyMode?
+  stageId          String
+  stage            AdmissionStage    @relation(fields: [stageId], references: [id])
+  applicationNo    String?
+  enrollmentNo     String?
+  submittedAt      DateTime?
+  confirmedAt      DateTime?
+  remarks          String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  @@index([leadId])
+  @@index([stageId])
+}
+
+model Document {
+  id           String       @id @default(cuid())
+  leadId       String
+  lead         Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  type         DocumentType
+  fileName     String
+  storageKey   String
+  mimeType     String
+  sizeBytes    Int
+  verified     Boolean      @default(false)
+  uploadedById String
+  uploadedBy   User         @relation(fields: [uploadedById], references: [id])
+  createdAt    DateTime     @default(now())
+
+  @@index([leadId])
+}
+
+// ───────────────────────────── Targets, audit, counters ─────────────────────────────
+
+model Target {
+  id               String  @id @default(cuid())
+  period           String // "2026-10"
+  userId           String?
+  user             User?   @relation(fields: [userId], references: [id])
+  centerId         String?
+  center           Center? @relation(fields: [centerId], references: [id])
+  leadsTarget      Int     @default(0)
+  admissionsTarget Int     @default(0)
+
+  @@unique([period, userId, centerId])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  actor     User?    @relation(fields: [actorId], references: [id])
+  centerId  String? // for center-admin filtered view
+  action    String // e.g. lead.create, lead.assign
+  entity    String // e.g. Lead
+  entityId  String?
+  before    Json?
+  after     Json?
+  ip        String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId])
+  @@index([actorId, createdAt])
+  @@index([centerId, createdAt])
+}
+
+model Counter {
+  key   String @id // e.g. "lead-2026"
+  value Int    @default(0)
+}
