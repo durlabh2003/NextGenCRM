@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
 
   const sp = Object.fromEntries(req.nextUrl.searchParams.entries());
   const params = parseReportParams(sp);
-  const table = (await buildReports(user, params)).find((t) => t.key === sp.report);
+  const table = (await buildReports(user, params, sp.report)).find((t) => t.key === sp.report);
   if (!table) return NextResponse.json({ error: "Unknown report" }, { status: 404 });
 
   // Same formula-injection guard as the lead export
@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
 
   await audit({ actor: user, action: "report.export", entity: "Report", entityId: table.key, after: { rows: rows.length, params } });
 
-  const stamp = new Date().toISOString().slice(0, 10);
+  const stamp = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10); // IST date
   return new NextResponse(csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",

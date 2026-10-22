@@ -79,6 +79,7 @@ export function istDateStart(v: string | undefined): Date | undefined {
 
 export function initials(name: string) {
   return name
+    .replace(/[^\p{L}\s]/gu, " ") // "Owner (Super Admin)" → "OS", not "O("
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 2)

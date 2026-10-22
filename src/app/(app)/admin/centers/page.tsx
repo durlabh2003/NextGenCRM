@@ -65,8 +65,8 @@ export default async function CentersPage() {
   });
 
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-      <Card className="lg:col-span-2">
+    <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
+      <Card className="xl:col-span-2">
         <CardHeader title="Centers" subtitle={`${centers.length} centers`} />
         <ul className="divide-y divide-slate-100">
           {centers.map((c) => (

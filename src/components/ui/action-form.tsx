@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef } from "react";
+import { useActionState, useEffect, useRef, useTransition } from "react";
 import type { ActionState } from "@/lib/validators";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -26,13 +26,22 @@ export function ActionForm({
   footerClassName?: string;
 }) {
   const [state, formAction, pending] = useActionState(action, init);
+  const [, startTransition] = useTransition();
   const ref = useRef<HTMLFormElement>(null);
   useEffect(() => {
     if (state.ok && resetOnSuccess) ref.current?.reset();
   }, [state, resetOnSuccess]);
 
+  // Submitting via onSubmit (not the `action` prop) skips React's automatic form reset,
+  // so typed values survive a validation error.
+  const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    startTransition(() => formAction(fd));
+  };
+
   return (
-    <form ref={ref} action={formAction} className={cn("space-y-3", className)}>
+    <form ref={ref} onSubmit={onSubmit} className={cn("space-y-3", className)}>
       {children}
       <div className={cn("flex items-center justify-end gap-3", footerClassName)}>
         {state.error && <p className="mr-auto text-xs text-red-600">{state.error}</p>}

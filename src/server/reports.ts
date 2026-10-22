@@ -37,7 +37,9 @@ function monthBounds(month: string) {
   return { start, end: new Date(`${next}-01T00:00:00+05:30`) };
 }
 
-export async function buildReports(user: SessionUser, p: ReportParams): Promise<ReportTable[]> {
+/** Builds all report tables, or only `only` (CSV export) to skip the expensive ones it does not need. */
+export async function buildReports(user: SessionUser, p: ReportParams, only?: string): Promise<ReportTable[]> {
+  const want = (key: string) => !only || only === key;
   const isSuper = user.role === "SUPER_ADMIN";
   const isAdmin = isSuper || user.role === "CENTER_ADMIN";
 
@@ -86,7 +88,7 @@ export async function buildReports(user: SessionUser, p: ReportParams): Promise<
   });
 
   // 2. Center-wise performance (Super Admin)
-  if (isSuper) {
+  if (isSuper && want("centers")) {
     const [centers, cAll, cWon, cLost, cOpen, cApps] = await Promise.all([
       db.center.findMany({ where: p.center ? { id: p.center } : {}, select: { id: true, name: true, code: true }, orderBy: { name: "asc" } }),
       db.lead.groupBy({ by: ["centerId"], where: scope, _count: { _all: true } }),
@@ -126,7 +128,7 @@ export async function buildReports(user: SessionUser, p: ReportParams): Promise<
   }
 
   // 3. Counselor-wise performance + follow-up compliance
-  {
+  if (want("counselors")) {
     const counselorWhere: Prisma.UserWhereInput = isSuper
       ? { role: "COUNSELOR", ...(p.center ? { centerId: p.center } : {}) }
       : user.role === "CENTER_ADMIN"
@@ -147,7 +149,7 @@ export async function buildReports(user: SessionUser, p: ReportParams): Promise<
     tables.push({
       key: "counselors",
       title: "Counselor performance",
-      subtitle: "Leads created in the period · follow-ups due in the period (on time = done within 24 h of due time)",
+      subtitle: "Leads created in the period · follow-ups due in the period · on time = done within 24 h of the due time (past-due follow-ups only)",
       barKey: "admissions",
       columns: [
         { key: "counselor", label: "Counselor" },
@@ -156,7 +158,7 @@ export async function buildReports(user: SessionUser, p: ReportParams): Promise<
         { key: "contacted", label: "Contacted", numeric: true },
         { key: "admissions", label: "Admissions", numeric: true },
         { key: "conversion", label: "Conversion", numeric: true },
-        { key: "fuDue", label: "Follow-ups due", numeric: true },
+        { key: "fuDue", label: "Follow-ups", numeric: true },
         { key: "fuOnTime", label: "Done on time", numeric: true },
         { key: "fuOverdue", label: "Overdue now", numeric: true },
       ],
@@ -164,7 +166,9 @@ export async function buildReports(user: SessionUser, p: ReportParams): Promise<
         const leads = sumBy(kAll, (x) => x.counselorId, c.id);
         const won = sumBy(kWon, (x) => x.counselorId, c.id);
         const mine = followUps.filter((f) => f.assignedToId === c.id && f.status !== "CANCELLED");
-        const onTime = mine.filter((f) => f.status === "DONE" && f.completedAt && f.completedAt.getTime() <= f.dueAt.getTime() + 86_400_000).length;
+        // Compliance only counts follow-ups whose due time has passed
+        const due = mine.filter((f) => f.dueAt < now);
+        const onTime = due.filter((f) => f.status === "DONE" && f.completedAt && f.completedAt.getTime() <= f.dueAt.getTime() + 86_400_000).length;
         return {
           counselor: c.name + (c.isActive ? "" : " (inactive)"),
           ...(isSuper ? { center: c.center?.code ?? "" } : {}),
@@ -173,7 +177,7 @@ export async function buildReports(user: SessionUser, p: ReportParams): Promise<
           admissions: won,
           conversion: pctLabel(won, leads),
           fuDue: mine.length,
-          fuOnTime: pctLabel(onTime, mine.length),
+          fuOnTime: due.length ? pctLabel(onTime, due.length) : "—",
           fuOverdue: mine.filter((f) => f.status === "PENDING" && f.dueAt < now).length,
         };
       }),
@@ -254,7 +258,7 @@ export async function buildReports(user: SessionUser, p: ReportParams): Promise<
   }
 
   // 7. Applications by university
-  {
+  if (want("universities")) {
     const apps = await db.application.findMany({
       where: { lead: scope },
       select: { university: { select: { name: true } }, submittedAt: true, stage: { select: { category: true } } },
@@ -287,7 +291,7 @@ export async function buildReports(user: SessionUser, p: ReportParams): Promise<
   }
 
   // 8. Partner referrals (admins)
-  if (isAdmin) {
+  if (isAdmin && want("partners")) {
     const [partners, pAll, pWon, pOpen] = await Promise.all([
       db.user.findMany({
         where: { role: "PARTNER", ...(isSuper ? {} : { centerId: user.centerId ?? "__none__" }) },
@@ -321,7 +325,7 @@ export async function buildReports(user: SessionUser, p: ReportParams): Promise<
     });
   }
 
-  tables.push(await targetReport(user, p));
+  if (want("targets")) tables.push(await targetReport(user, p));
   return tables;
 }
 

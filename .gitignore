@@ -6,3 +6,4 @@ out
 *.tsbuildinfo
 uploads
 .claude/settings.local.json
+vercel-env.txt

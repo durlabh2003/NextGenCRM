@@ -63,7 +63,7 @@ function UserFields({ me, centers, u }: { me: SessionUser; centers: Center[]; u?
         )}
         {isSuper && (
           <label className="block">
-            <span className="label">Center (required for center admins and counselors)</span>
+            <span className="label">Center</span>
             <select name="centerId" defaultValue={u?.centerId ?? ""} className="field">
               <option value="">— none —</option>
               {centers.map((c) => (
@@ -76,12 +76,12 @@ function UserFields({ me, centers, u }: { me: SessionUser; centers: Center[]; u?
         )}
         {isSuper && (
           <label className="block">
-            <span className="label">Organisation (partners only)</span>
+            <span className="label">Organisation (partners)</span>
             <input name="organizationName" defaultValue={u?.organizationName ?? ""} className="field" />
           </label>
         )}
         <label className="block">
-          <span className="label">{u ? "New password (leave blank to keep)" : "Initial password *"}</span>
+          <span className="label">{u ? "New password (optional)" : "Initial password *"}</span>
           <input type="password" name="password" required={!u} autoComplete="new-password" minLength={8} placeholder="8+ chars, letters and numbers" className="field" />
         </label>
       </div>
@@ -123,8 +123,8 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   ]);
 
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-      <div className="space-y-4 lg:col-span-2">
+    <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
+      <div className="space-y-4 xl:col-span-2">
         <Card className="p-4">
           <form action="/admin/users" className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             <label className="col-span-2 block">
@@ -164,7 +164,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
         </Card>
 
         <Card>
-          <CardHeader title={isSuper ? "Users" : `Counselors · ${me.centerName}`} subtitle={`${users.length} shown`} />
+          <CardHeader title={isSuper ? "Users" : `Counselors · ${me.centerName}`} subtitle={`${users.length} shown`} action={<a href="#add-user" className="text-xs font-medium text-brand-700 hover:underline xl:hidden">+ {isSuper ? "Add user" : "Add counselor"}</a>} />
           {users.length === 0 && <EmptyState title="No users match" />}
           <ul className="divide-y divide-slate-100">
             {users.map((u) => (
@@ -195,7 +195,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
         </Card>
       </div>
 
-      <Card className="h-fit">
+      <Card id="add-user" className="h-fit scroll-mt-20">
         <CardHeader title={isSuper ? "Add user" : "Add counselor"} subtitle={isSuper ? undefined : `Added to ${me.centerName}`} />
         <div className="p-4">
           <ActionForm action={saveUserAction} submitLabel="Create user" resetOnSuccess>
