@@ -4,7 +4,7 @@
 > Act as a senior SaaS architect, full-stack developer, database architect and UI/UX designer.
 > Build a complete, secure, responsive, production-grade CRM for **NextGen Education Services**, an Indian
 > education consultancy that works with students, multiple education centers, admission counselors,
-> business partners and universities. The CRM manages the full student journey: **lead → counselling →
+> and universities. The CRM manages the full student journey: **lead → counselling →
 > application → confirmed admission**.
 
 ### Hard exclusions
@@ -43,7 +43,7 @@ crm/
 ├─ docs/PROJECT_SPEC.md          ← this file
 ├─ prisma/
 │  ├─ schema.prisma              ← full data model (all phases)
-│  └─ seed.ts                    ← demo centers, users, masters, 120 leads
+│  └─ seed.ts                    ← system defaults + first Admin (no demo data)
 ├─ public/
 ├─ src/
 │  ├─ middleware.ts              ← redirects unauthenticated users to /login
@@ -79,30 +79,29 @@ crm/
 
 ## 3. Roles, permissions & data isolation
 
-| Capability | Super Admin | Center Admin | Counselor | Partner |
-|---|---|---|---|---|
-| Lead visibility | All | Own center | Assigned to self | Own referrals |
-| Create lead | ✓ | ✓ (own center) | ✓ if `canCreateLeads` | ✓ (referral form) |
-| Edit lead | ✓ | ✓ | ✓ (assigned) | ✗ |
-| Assign / reassign counselor | ✓ any | ✓ within center | ✗ | ✗ |
-| Transfer between centers | ✓ | ✗ | ✗ | ✗ |
-| Change stage / priority | ✓ | ✓ | ✓ | ✗ |
-| Follow-ups & activities | ✓ | ✓ | ✓ | view progress only |
-| Internal notes | ✓ | ✓ | ✓ | **hidden** |
-| Upload documents | ✓ | ✓ | if `canUploadDocuments` | ✗ |
-| Bulk actions | ✓ | ✓ (center) | ✗ | ✗ |
-| Import leads | ✓ | ✓ (into own center) | ✗ | ✗ |
-| Export | ✓ | ✓ (center) | ✗ | own referrals |
-| Delete (soft) / merge duplicates | ✓ | ✗ | ✗ | ✗ |
-| Centers, users, masters, stages, targets | ✓ | manage own counselors | ✗ | ✗ |
-| Audit log | ✓ | own center | ✗ | ✗ |
+Three roles (`Role` enum: `ADMIN`, `CENTER`, `COUNSELLOR`).
+
+| Capability | Admin | Center | Counsellor |
+|---|---|---|---|
+| Lead visibility | All centers | Own center | Assigned to self |
+| Create lead | ✓ (any center) | ✓ (own center) | ✓ if `canCreateLeads` |
+| Edit lead / stage / priority | ✓ | ✓ | ✓ (assigned) |
+| Assign / reassign counsellor | ✓ any | ✓ within center | ✗ |
+| Transfer between centers | ✓ | ✗ | ✗ |
+| Follow-ups, activities, applications | ✓ | ✓ | ✓ |
+| Bulk actions, import, export | ✓ | ✓ (center) | ✗ |
+| Delete (soft) / review duplicates | ✓ | ✗ | ✗ |
+| Users | all roles | own center's counsellors | ✗ |
+| Centers, masters, stages | ✓ | ✗ | ✗ |
+| Targets, reports, audit log | ✓ all | ✓ own center | reports (own) |
 
 **Isolation rules (enforced server-side, never only in UI):**
-1. Every lead query is built from `leadScope(user)`; detail pages call `getLeadForUser(id)` which returns 404 (not 403) if outside scope, so existence is not leaked.
-2. Assignment targets are validated: counselor must be active **and** belong to the lead's center.
-3. Duplicate checks run globally, but a non-Super-Admin only sees "possible duplicate exists in another record — flagged for admin review", never the other center's data.
-4. Deactivated users are rejected on the next request (session is checked against DB).
-5. Partners get a field-filtered view (no counselling notes, no internal activity notes, no counselor contact).
+1. Every lead query is built from `leadScope(user)`. Detail pages return 404 (not 403) if a lead is outside scope, so existence is not leaked.
+2. Assignment targets are validated: the counsellor must be active **and** belong to the lead's center.
+3. Duplicate checks run globally, but a Center or Counsellor user only sees "possible duplicate exists elsewhere — flagged for Admin review", never another center's data.
+4. Deactivated users, and users of a deactivated center, are rejected on the next request.
+
+**Data:** no demo/mock data ships with the app. The seed creates only the system defaults (lead stages, admission stages, lost reasons) and the first Admin login.
 
 ---
 
@@ -111,7 +110,7 @@ crm/
 **Fields:** auto Lead ID (`NG-YYYY-000001`), full name, mobile, WhatsApp, email, city, state, highest
 qualification, passing year, preferred course / specialization / university, study mode (Online / Distance /
 Regular), admission session, lead source, campaign name, UTM source / medium / campaign, center, counselor,
-referral partner, created at, last contacted at, next follow-up at, priority (Hot / Warm / Cold), stage,
+created at, last contacted at, next follow-up at, priority (Hot / Warm / Cold), stage,
 career goals, counselling notes, lost reason, duplicate flag (+ link to original).
 
 **Lead sources:** Meta Ads, Facebook, Instagram, Website, WhatsApp, Google, Organic, Student Referral,
@@ -122,12 +121,12 @@ Follow-up → Application Started → Documents Pending → Application Submitte
 | Not Interested · Lost · Invalid / Junk (lost; reason required).
 
 **List view:** keyword search (name, Lead ID, mobile, WhatsApp, email, city), sort on any column,
-pagination (25/50/100), and filters for: **center, counselor, partner, stage, priority, source, study mode,
+pagination (25/50/100), and filters for: **center, counsellor, stage, priority, source, study mode,
 course, university, state, duplicate only, created-date range, follow-up status (overdue / today /
 upcoming / none), unassigned only.** Filters live in the URL so views are bookmarkable.
 
-**Bulk actions:** assign counselor, transfer center (Super Admin), change stage, change priority,
-export selected, soft-delete (Super Admin).
+**Bulk actions:** assign counsellor, transfer center (Admin), change stage, change priority,
+export selected, soft-delete (Admin).
 
 **Detail view:** summary header, all fields, activity timeline, follow-ups (schedule / complete with
 outcome), quick "log activity" (call, WhatsApp, email, meeting, note), stage change with lost-reason
@@ -145,7 +144,7 @@ summary of created / flagged / failed rows. **Export:** CSV of the current filte
 ## 5. Follow-ups & tasks (Phase 1 — built)
 Schedule follow-up (date-time, type, note) → appears on the counselor's **My Follow-ups** page grouped as
 Overdue / Today / Upcoming. Completing records an outcome activity and optionally schedules the next one.
-`lead.nextFollowUpAt` always mirrors the earliest pending follow-up. Center Admins see their center's
+`lead.nextFollowUpAt` always mirrors the earliest pending follow-up. Center users see their center's
 pending/overdue follow-ups per counselor.
 
 ## 6. Applications & admissions (Phase 2)
@@ -163,19 +162,15 @@ Centers, users (with role-specific flags), universities, courses, specialization
 offerings, admission sessions, lead stages, admission stages, lost reasons, monthly targets
 (leads, admissions) per counselor and center.
 
-## 9. Partner portal (Phase 2)
-Simplified referral form, "My Referrals" list with stage / application status / next follow-up date,
-own referral report. No internal notes, no other partners' data.
-
 ## 10. Dashboards & reports (Phase 1 basic, Phase 3 full)
 KPIs scoped to role: total leads, new today, hot leads, follow-ups due / overdue, applications, admissions,
 conversion rate. Reports: center-wise and counselor-wise performance, source & campaign (UTM) performance,
-stage funnel, lost-reason analysis, follow-up compliance, target vs achievement, partner referrals —
+stage funnel, lost-reason analysis, follow-up compliance, target vs achievement —
 all filterable by date range and exportable to CSV.
 
 ## 11. Audit & activity logs
 Every create / update / assign / transfer / stage change / import / export / login writes `AuditLog`
-(actor, action, entity, before/after JSON, IP, user agent). Super Admin sees all; Center Admin sees own center.
+(actor, action, entity, before/after JSON, IP, user agent). Admin sees all; Center sees own center.
 
 ## 12. Non-functional requirements
 - **Security:** bcrypt (cost 10+), httpOnly cookies, CSRF-safe Server Actions, Zod validation, login
@@ -187,5 +182,5 @@ Every create / update / assign / transfer / stage change / import / export / log
 
 ## 13. Delivery phases
 1. **Foundation + Leads** — scaffold, schema, auth, RBAC, lead module, follow-ups, import/export, basic dashboard. ✅
-2. **Admin & Admissions** — centers/users/masters UI, applications, documents, partner portal, audit viewer.
+2. **Admin & Admissions** — centers/users/masters UI, applications, documents and audit viewer.
 3. **Insights & Automation** — full reports, targets, reminders (email/WhatsApp), Meta/Website lead webhooks, lead merge.

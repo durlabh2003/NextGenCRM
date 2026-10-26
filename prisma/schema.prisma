@@ -13,10 +13,9 @@ datasource db {
 // ───────────────────────────── Enums ─────────────────────────────
 
 enum Role {
-  SUPER_ADMIN
-  CENTER_ADMIN
-  COUNSELOR
-  PARTNER
+  ADMIN // owner — every center, user and setting
+  CENTER // center manager — own center's leads and counsellors
+  COUNSELLOR // assigned leads only
 }
 
 enum LeadSource {
@@ -125,14 +124,11 @@ model User {
   // fine-grained flags (spec: "if authorized")
   canCreateLeads     Boolean   @default(true)
   canUploadDocuments Boolean   @default(false)
-  // partner-only
-  organizationName   String?
   lastLoginAt        DateTime?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
   assignedLeads    Lead[]     @relation("LeadCounselor")
-  referredLeads    Lead[]     @relation("LeadPartner")
   createdLeads     Lead[]     @relation("LeadCreator")
   activities       Activity[]
   followUps        FollowUp[] @relation("FollowUpAssignee")
@@ -277,8 +273,6 @@ model Lead {
   center      Center  @relation(fields: [centerId], references: [id])
   counselorId String?
   counselor   User?   @relation("LeadCounselor", fields: [counselorId], references: [id])
-  partnerId   String?
-  partner     User?   @relation("LeadPartner", fields: [partnerId], references: [id])
   createdById String
   createdBy   User    @relation("LeadCreator", fields: [createdById], references: [id])
 
@@ -310,7 +304,6 @@ model Lead {
 
   @@index([centerId, deletedAt])
   @@index([counselorId])
-  @@index([partnerId])
   @@index([stageId])
   @@index([source])
   @@index([priority])
@@ -330,7 +323,6 @@ model Activity {
   type      ActivityType
   outcome   String?
   notes     String?
-  internal  Boolean      @default(true) // false = visible to referral partner
   meta      Json?
   createdAt DateTime     @default(now())
 

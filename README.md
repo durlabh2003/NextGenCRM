@@ -1,65 +1,36 @@
 # NextGen Education Services — Lead & Admission CRM
 
-Next.js 15 · React 19 · TypeScript · Prisma 6 · PostgreSQL · Tailwind CSS 4
+Next.js 15 · React 19 · TypeScript · Prisma 6 · PostgreSQL / Supabase · Tailwind CSS 4
 
-Full specification, roles matrix and roadmap: **[docs/PROJECT_SPEC.md](docs/PROJECT_SPEC.md)**
+Full specification and roadmap: **[docs/PROJECT_SPEC.md](docs/PROJECT_SPEC.md)**
 
-## Quick start (Windows / macOS / Linux)
+## User roles
 
-Requirements: **Node.js 20+** and **PostgreSQL 15+** (install locally, use a free cloud DB such as Neon/Supabase, or run `docker compose up -d`).
+| Role | Sees | Can manage |
+|---|---|---|
+| **Admin** | Everything, every center | Centers, all users, masters & stages, targets, audit log, lead transfer/delete |
+| **Center** | Only its own center's leads | Its center's leads, counsellors, targets and audit log |
+| **Counsellor** | Only leads assigned to them | Their leads, follow-ups and applications |
 
-```bash
-# 1. install dependencies
-npm install
+## Quick start (Windows)
 
-# 2. configure environment
-copy .env.example .env        # Windows   (macOS/Linux: cp .env.example .env)
-#    then edit .env → DATABASE_URL and a long random AUTH_SECRET
+Requirements: **Node.js 20+** and a **PostgreSQL** database. Supabase works; see [supabase/README.md](supabase/README.md).
 
-# 3. create tables + demo data
-npx prisma migrate dev --name init
-npm run db:seed
+1. Double-click **`setup.bat`** (or run `npm run setup` / `node scripts/setup.mjs`). It:
+   - asks for your database URL and writes `.env` with a random `AUTH_SECRET`
+   - asks for **your Admin email, name and password**
+   - installs dependencies, creates the tables and adds the system defaults (stages, lost reasons) plus your Admin login
+2. Double-click **`start.bat`**. It opens http://localhost:3000.
+3. Log in with your Admin email. The dashboard's **Get started** checklist walks you through adding centers, Center/Counsellor logins, courses, universities and sessions.
 
-# 4. run
-npm run dev                   # http://localhost:3000
-```
+**There is no demo data.** The database starts empty apart from the system defaults, which you can edit under Administration → Masters & stages.
 
-### Demo logins (password `Admin@123`, change via `SEED_PASSWORD`)
+### Upgrading a database that still has the old demo data / 4 roles
 
-| Role | Email |
-|---|---|
-| Super Admin (owner) | owner@nextgen.in |
-| Center Admin | admin.del@nextgen.in · admin.noi@nextgen.in · admin.jai@nextgen.in |
-| Counselor | counselor1.del@nextgen.in · counselor2.del@nextgen.in · counselor1.noi@nextgen.in … |
-| Business Partner | partner1@nextgen.in · partner2@nextgen.in |
+All existing data in that database is demo data, so wipe it and reinstall:
 
-Log in as different roles to see data isolation: a Delhi center admin never sees Noida leads, a counselor sees only their assigned leads, a partner sees only their referrals (without internal notes).
-
-## What's built (Phase 1)
-
-- Email/password auth (bcrypt + signed httpOnly JWT cookie, login rate-limit, instant deactivation)
-- 4-role RBAC with server-side data scoping (`src/lib/rbac.ts`)
-- Lead module: auto Lead ID, all spec fields, create/edit, partner referral form
-- Search, 15+ filters, sorting, pagination (25/50/100), URL-bookmarkable views
-- Bulk actions: assign / unassign counselor, transfer center, change stage / priority, delete, export selected
-- Global duplicate detection (mobile / WhatsApp / email) without leaking other centers' data
-- Lead detail: activity timeline, log call/WhatsApp/email/meeting, stage change with lost reason, follow-ups
-- Follow-ups page (overdue / today / next 7 days, team view for admins)
-- CSV import (header auto-mapping, per-row validation report) and CSV export (scope-limited, formula-injection safe)
-- Role-aware dashboard: KPIs, stage & source breakdown, counselor performance
-- Audit log on every login, create, update, stage change, bulk action, import and export
-
-## Project layout
-
-```
-prisma/schema.prisma     data model (all phases)
-prisma/seed.ts           demo data
-src/lib/                 auth, rbac, audit, validators, utils
-src/server/              domain services (leads, import)
-src/app/(app)/           authenticated pages
-src/app/api/             route handlers (CSV export)
-src/components/          UI, layout and lead components
-```
+- **Supabase:** in the SQL Editor run `supabase/00_reset.sql`, then `01_schema.sql`, then `02_seed.sql` (edit your Admin login at the bottom first)
+- **Any PostgreSQL from cmd:** put `ADMIN_EMAIL` / `ADMIN_PASSWORD` in `.env`, then run `npx prisma migrate reset` (answer **y**). It drops everything, recreates the tables and runs the seed.
 
 ## Useful scripts
 
@@ -68,10 +39,21 @@ src/components/          UI, layout and lead components
 | `npm run dev` | dev server |
 | `npm run build && npm start` | production build |
 | `npm run typecheck` | TypeScript check |
+| `npm run db:seed` | add system defaults + first Admin (safe to re-run) |
 | `npm run db:studio` | browse the DB in Prisma Studio |
-| `npm run db:reset` | drop, re-migrate and re-seed |
+| `npm run db:reset` | **wipe** the DB, re-create tables and re-seed |
 
-## Next phases
+## Project layout
 
-2. Admin screens (centers, users, masters, stages, targets), applications & admissions, student documents, partner portal polish, audit viewer
-3. Full reports, targets vs achievement, email/WhatsApp reminders, Meta / website lead webhooks, duplicate merge
+```
+prisma/schema.prisma        data model
+prisma/migrations/0_init    SQL migration (same as supabase/01_schema.sql)
+prisma/seed.ts              system defaults + first Admin (no demo data)
+supabase/                   SQL scripts for the Supabase SQL Editor
+scripts/setup.mjs           one-click setup used by setup.bat
+src/lib/                    auth, rbac (roles), audit, validators, utils
+src/server/                 domain services (leads, applications, admin, reports, import)
+src/app/(app)/              authenticated pages
+src/app/api/                CSV export routes
+src/components/             UI components
+```

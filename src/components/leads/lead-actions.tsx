@@ -70,7 +70,7 @@ export function StageForm({
   );
 }
 
-export function ActivityForm({ leadId, partnerLinked }: { leadId: string; partnerLinked: boolean }) {
+export function ActivityForm({ leadId }: { leadId: string }) {
   const [state, action, pending] = useActionState(logActivityAction, init);
   const ref = useResetOnSuccess(state);
   return (
@@ -98,14 +98,7 @@ export function ActivityForm({ leadId, partnerLinked }: { leadId: string; partne
       </div>
       <textarea name="notes" rows={3} placeholder="What was discussed? Next action?" className="field" />
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {partnerLinked ? (
-          <label className="flex items-center gap-2 text-xs text-slate-600">
-            <input type="checkbox" name="shareWithPartner" className="h-3.5 w-3.5 rounded border-slate-300" />
-            Visible to referral partner
-          </label>
-        ) : (
-          <span />
-        )}
+        <span />
         <div className="flex items-center gap-2">
           <Status state={state} />
           <Button type="submit" size="sm" disabled={pending}>

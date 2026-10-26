@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 const TEMPLATE_HEADERS = [
   "Name", "Mobile", "WhatsApp", "Email", "City", "State", "Qualification", "Passing Year", "Course", "Specialization",
   "University", "Session", "Study Mode", "Source", "Campaign", "UTM Source", "UTM Medium", "UTM Campaign",
-  "Center Code", "Counselor Email", "Priority", "Career Goals", "Notes",
+  "Center Code", "Counsellor Email", "Priority", "Career Goals", "Notes",
 ];
 const TEMPLATE_ROW = [
   "Riya Sharma", "+91 98765 43210", "", "riya@example.com", "Noida", "Uttar Pradesh", "Graduate", "2022", "MBA", "Marketing",
@@ -44,7 +44,7 @@ export function ImportForm({
         />
         <div className="space-y-2 p-4 text-sm text-slate-600">
           <p>
-            Required columns: <strong>Name</strong> and <strong>Mobile</strong>. Course, university, session, center and counselor are matched by
+            Required columns: <strong>Name</strong> and <strong>Mobile</strong>. Course, university, session, center and counsellor are matched by
             name (case-insensitive). Unknown values fail that row only.
           </p>
           <p className="text-xs text-slate-500">Accepted headers: {TEMPLATE_HEADERS.join(", ")}.</p>
@@ -72,7 +72,7 @@ export function ImportForm({
             </label>
           )}
           <label className="block">
-            <span className="label">Default counselor (optional)</span>
+            <span className="label">Default counsellor (optional)</span>
             <select name="counselorId" className="field" defaultValue="">
               <option value="">Unassigned</option>
               {counselors

@@ -6,19 +6,18 @@ export type Permission =
   | "lead.view"
   | "lead.create"
   | "lead.update"
-  | "lead.assign" // assign counselor within a center
+  | "lead.assign" // assign counsellor within a center
   | "lead.transfer" // move lead between centers
   | "lead.delete"
   | "lead.bulk"
   | "lead.import"
   | "lead.export"
-  | "lead.viewInternal" // counselling notes, internal activities
   | "lead.chooseCenter" // pick any center on create
   | "followup.manage"
   | "duplicates.review"
   | "application.manage" // create / update admission applications
   | "reports.view"
-  | "users.manage" // Super Admin: everyone; Center Admin: own center's counselors
+  | "users.manage" // Admin: everyone; Center: own center's counsellors
   | "admin.access" // centers, masters, stages, targets
   | "audit.view";
 
@@ -31,9 +30,9 @@ export class ForbiddenError extends Error {
 
 export function can(user: SessionUser, p: Permission): boolean {
   switch (user.role) {
-    case "SUPER_ADMIN":
+    case "ADMIN":
       return true;
-    case "CENTER_ADMIN":
+    case "CENTER":
       return [
         "lead.view",
         "lead.create",
@@ -42,18 +41,15 @@ export function can(user: SessionUser, p: Permission): boolean {
         "lead.bulk",
         "lead.import",
         "lead.export",
-        "lead.viewInternal",
         "followup.manage",
         "application.manage",
         "reports.view",
         "users.manage",
         "audit.view",
       ].includes(p);
-    case "COUNSELOR":
+    case "COUNSELLOR":
       if (p === "lead.create") return user.canCreateLeads;
-      return ["lead.view", "lead.update", "lead.viewInternal", "followup.manage", "application.manage", "reports.view"].includes(p);
-    case "PARTNER":
-      return ["lead.view", "lead.create", "lead.export"].includes(p);
+      return ["lead.view", "lead.update", "followup.manage", "application.manage", "reports.view"].includes(p);
     default:
       return false;
   }
@@ -70,14 +66,12 @@ export function assertCan(user: SessionUser, p: Permission) {
 export function leadScope(user: SessionUser): Prisma.LeadWhereInput {
   const base: Prisma.LeadWhereInput = { deletedAt: null };
   switch (user.role) {
-    case "SUPER_ADMIN":
+    case "ADMIN":
       return base;
-    case "CENTER_ADMIN":
+    case "CENTER":
       return { ...base, centerId: user.centerId ?? "__none__" };
-    case "COUNSELOR":
+    case "COUNSELLOR":
       return { ...base, counselorId: user.id };
-    case "PARTNER":
-      return { ...base, partnerId: user.id };
     default:
       return { id: "__none__" };
   }
@@ -85,11 +79,10 @@ export function leadScope(user: SessionUser): Prisma.LeadWhereInput {
 
 /** Scope for users that can be picked as counselors by this user. */
 export function counselorScope(user: SessionUser): Prisma.UserWhereInput {
-  const base: Prisma.UserWhereInput = { role: "COUNSELOR", isActive: true };
-  if (user.role === "SUPER_ADMIN") return base;
-  if (user.role === "CENTER_ADMIN") return { ...base, centerId: user.centerId ?? "__none__" };
-  if (user.role === "COUNSELOR") return { ...base, id: user.id };
-  return { id: "__none__" };
+  const base: Prisma.UserWhereInput = { role: "COUNSELLOR", isActive: true };
+  if (user.role === "ADMIN") return base;
+  if (user.role === "CENTER") return { ...base, centerId: user.centerId ?? "__none__" };
+  return { ...base, id: user.id }; // COUNSELLOR: only themselves
 }
 
 /** Throws 404 (not 403) so lead existence outside scope is never revealed. */
@@ -99,8 +92,9 @@ export function ensureFound<T>(value: T | null | undefined): T {
 }
 
 export const ROLE_LABEL: Record<SessionUser["role"], string> = {
-  SUPER_ADMIN: "Super Admin",
-  CENTER_ADMIN: "Center Admin",
-  COUNSELOR: "Counselor",
-  PARTNER: "Business Partner",
+  ADMIN: "Admin",
+  CENTER: "Center",
+  COUNSELLOR: "Counsellor",
 };
+
+export const ROLE_OPTIONS = (Object.keys(ROLE_LABEL) as SessionUser["role"][]).map((value) => ({ value, label: ROLE_LABEL[value] }));

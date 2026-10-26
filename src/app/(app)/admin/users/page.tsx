@@ -23,14 +23,13 @@ type UserRow = {
   phone: string | null;
   role: Role;
   centerId: string | null;
-  organizationName: string | null;
   isActive: boolean;
   canCreateLeads: boolean;
   canUploadDocuments: boolean;
 };
 
 function UserFields({ me, centers, u }: { me: SessionUser; centers: Center[]; u?: UserRow }) {
-  const isSuper = me.role === "SUPER_ADMIN";
+  const isSuper = me.role === "ADMIN";
   return (
     <>
       {u && <input type="hidden" name="id" value={u.id} />}
@@ -50,7 +49,7 @@ function UserFields({ me, centers, u }: { me: SessionUser; centers: Center[]; u?
         {isSuper ? (
           <label className="block">
             <span className="label">Role *</span>
-            <select name="role" required defaultValue={u?.role ?? "COUNSELOR"} className="field">
+            <select name="role" required defaultValue={u?.role ?? "COUNSELLOR"} className="field">
               {ROLES.map((r) => (
                 <option key={r} value={r}>
                   {ROLE_LABEL[r]}
@@ -59,11 +58,11 @@ function UserFields({ me, centers, u }: { me: SessionUser; centers: Center[]; u?
             </select>
           </label>
         ) : (
-          <input type="hidden" name="role" value="COUNSELOR" />
+          <input type="hidden" name="role" value="COUNSELLOR" />
         )}
         {isSuper && (
           <label className="block">
-            <span className="label">Center</span>
+            <span className="label">Center (required for Center and Counsellor)</span>
             <select name="centerId" defaultValue={u?.centerId ?? ""} className="field">
               <option value="">— none —</option>
               {centers.map((c) => (
@@ -72,12 +71,6 @@ function UserFields({ me, centers, u }: { me: SessionUser; centers: Center[]; u?
                 </option>
               ))}
             </select>
-          </label>
-        )}
-        {isSuper && (
-          <label className="block">
-            <span className="label">Organisation (partners)</span>
-            <input name="organizationName" defaultValue={u?.organizationName ?? ""} className="field" />
           </label>
         )}
         <label className="block">
@@ -98,7 +91,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   const me = await requireUser();
   if (!can(me, "users.manage")) notFound();
   const sp = await searchParams;
-  const isSuper = me.role === "SUPER_ADMIN";
+  const isSuper = me.role === "ADMIN";
 
   const and: Prisma.UserWhereInput[] = [manageableUsers(me)];
   const q = sp.q?.trim().slice(0, 100);
@@ -112,10 +105,10 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
     db.user.findMany({
       where: { AND: and },
       select: {
-        id: true, name: true, email: true, phone: true, role: true, centerId: true, organizationName: true,
+        id: true, name: true, email: true, phone: true, role: true, centerId: true,
         isActive: true, canCreateLeads: true, canUploadDocuments: true, lastLoginAt: true,
         center: { select: { code: true } },
-        _count: { select: { assignedLeads: { where: { deletedAt: null } }, referredLeads: { where: { deletedAt: null } } } },
+        _count: { select: { assignedLeads: { where: { deletedAt: null } } } },
       },
       orderBy: [{ role: "asc" }, { name: "asc" }],
     }),
@@ -164,7 +157,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
         </Card>
 
         <Card>
-          <CardHeader title={isSuper ? "Users" : `Counselors · ${me.centerName}`} subtitle={`${users.length} shown`} action={<a href="#add-user" className="text-xs font-medium text-brand-700 hover:underline xl:hidden">+ {isSuper ? "Add user" : "Add counselor"}</a>} />
+          <CardHeader title={isSuper ? "Users" : `Counsellors · ${me.centerName}`} subtitle={`${users.length} shown`} action={<a href="#add-user" className="text-xs font-medium text-brand-700 hover:underline xl:hidden">+ {isSuper ? "Add user" : "Add counsellor"}</a>} />
           {users.length === 0 && <EmptyState title="No users match" />}
           <ul className="divide-y divide-slate-100">
             {users.map((u) => (
@@ -178,8 +171,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                     {u.id === me.id && <Badge className="bg-brand-50 text-brand-700 ring-brand-200">You</Badge>}
                     <span className="w-full text-xs text-slate-500 sm:w-auto">{u.email}</span>
                     <span className="ml-auto text-xs text-slate-500">
-                      {u.role === "COUNSELOR" && `${u._count.assignedLeads} leads · `}
-                      {u.role === "PARTNER" && `${u._count.referredLeads} referrals · `}
+                      {u.role === "COUNSELLOR" && `${u._count.assignedLeads} leads · `}
                       Last login {u.lastLoginAt ? formatDateTime(u.lastLoginAt) : "never"} · <span className="text-brand-700">Edit</span>
                     </span>
                   </summary>
@@ -196,7 +188,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
       </div>
 
       <Card id="add-user" className="h-fit scroll-mt-20">
-        <CardHeader title={isSuper ? "Add user" : "Add counselor"} subtitle={isSuper ? undefined : `Added to ${me.centerName}`} />
+        <CardHeader title={isSuper ? "Add user" : "Add counsellor"} subtitle={isSuper ? undefined : `Added to ${me.centerName}`} />
         <div className="p-4">
           <ActionForm action={saveUserAction} submitLabel="Create user" resetOnSuccess>
             <UserFields me={me} centers={centers} />

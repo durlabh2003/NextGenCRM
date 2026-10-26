@@ -14,7 +14,7 @@ export default async function ImportPage() {
   return (
     <div className="mx-auto max-w-4xl">
       <PageHeader title="Import leads" subtitle="Upload a CSV (max 2,000 rows, 5 MB). Every row is validated and checked for duplicates." />
-      <ImportForm isSuperAdmin={user.role === "SUPER_ADMIN"} centers={options.centers} counselors={options.counselors} />
+      <ImportForm isSuperAdmin={user.role === "ADMIN"} centers={options.centers} counselors={options.counselors} />
     </div>
   );
 }

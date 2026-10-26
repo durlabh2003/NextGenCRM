@@ -172,7 +172,7 @@ export default async function MastersPage() {
         <MasterSection
           kind="university"
           title="Universities"
-          subtitle="Partner universities"
+          subtitle="Universities you work with"
           rows={universities}
           fields={[
             { name: "name", label: "Name", type: "text", required: true },

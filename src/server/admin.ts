@@ -37,20 +37,20 @@ export async function saveCenter(user: SessionUser, input: z.infer<typeof center
 
 /** Users this admin may see and edit. */
 export function manageableUsers(user: SessionUser): Prisma.UserWhereInput {
-  if (user.role === "SUPER_ADMIN") return {};
-  if (user.role === "CENTER_ADMIN") return { role: "COUNSELOR", centerId: user.centerId ?? "__none__" };
+  if (user.role === "ADMIN") return {};
+  if (user.role === "CENTER") return { role: "COUNSELLOR", centerId: user.centerId ?? "__none__" };
   return { id: "__none__" };
 }
 
 export async function saveUser(user: SessionUser, input: UserInput) {
   assertCan(user, "users.manage");
-  const isSuper = user.role === "SUPER_ADMIN";
+  const isSuper = user.role === "ADMIN";
 
-  // Center Admins only manage counselors of their own center
-  const role = isSuper ? input.role : "COUNSELOR";
+  // Center users only manage counsellors of their own center
+  const role = isSuper ? input.role : "COUNSELLOR";
   let centerId: string | null = isSuper ? (input.centerId ?? null) : user.centerId;
-  if (role === "SUPER_ADMIN") centerId = null;
-  if ((role === "CENTER_ADMIN" || role === "COUNSELOR") && !centerId) {
+  if (role === "ADMIN") centerId = null;
+  if ((role === "CENTER" || role === "COUNSELLOR") && !centerId) {
     throw new DomainError("Pick a center for this role.", { centerId: ["Required"] });
   }
   if (centerId && !(await db.center.findUnique({ where: { id: centerId } }))) throw new DomainError("Invalid center.");
@@ -61,7 +61,6 @@ export async function saveUser(user: SessionUser, input: UserInput) {
     phone: input.phone ?? null,
     role,
     centerId,
-    organizationName: role === "PARTNER" ? (input.organizationName ?? null) : null,
     isActive: input.isActive,
     canCreateLeads: input.canCreateLeads,
     canUploadDocuments: input.canUploadDocuments,
@@ -209,11 +208,11 @@ export async function saveMaster(user: SessionUser, kind: MasterKind, raw: Recor
 
 export async function targetSubjects(user: SessionUser) {
   assertCan(user, "users.manage");
-  const centerFilter = user.role === "SUPER_ADMIN" ? {} : { id: user.centerId ?? "__none__" };
+  const centerFilter = user.role === "ADMIN" ? {} : { id: user.centerId ?? "__none__" };
   const [centers, counselors] = await Promise.all([
     db.center.findMany({ where: { ...centerFilter, isActive: true }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
     db.user.findMany({
-      where: { role: "COUNSELOR", isActive: true, ...(user.role === "SUPER_ADMIN" ? {} : { centerId: user.centerId ?? "__none__" }) },
+      where: { role: "COUNSELLOR", isActive: true, ...(user.role === "ADMIN" ? {} : { centerId: user.centerId ?? "__none__" }) },
       select: { id: true, name: true, center: { select: { code: true } } },
       orderBy: [{ centerId: "asc" }, { name: "asc" }],
     }),
@@ -259,9 +258,9 @@ export const AUDIT_PAGE_SIZE = 50;
 
 export async function listAudit(user: SessionUser, f: { action?: string; entity?: string; actor?: string; page: number }) {
   assertCan(user, "audit.view");
-  if (user.role !== "SUPER_ADMIN" && user.role !== "CENTER_ADMIN") throw new ForbiddenError();
+  if (user.role !== "ADMIN" && user.role !== "CENTER") throw new ForbiddenError();
   const and: Prisma.AuditLogWhereInput[] = [];
-  if (user.role === "CENTER_ADMIN") and.push({ centerId: user.centerId ?? "__none__" });
+  if (user.role === "CENTER") and.push({ centerId: user.centerId ?? "__none__" });
   if (f.action) and.push({ action: { startsWith: f.action } });
   if (f.entity) and.push({ entity: f.entity });
   if (f.actor) and.push({ actorId: f.actor });
@@ -275,7 +274,7 @@ export async function listAudit(user: SessionUser, f: { action?: string; entity?
       take: AUDIT_PAGE_SIZE,
     }),
     db.auditLog.count({ where }),
-    db.auditLog.groupBy({ by: ["entity"], where: user.role === "CENTER_ADMIN" ? { centerId: user.centerId ?? "__none__" } : {} }),
+    db.auditLog.groupBy({ by: ["entity"], where: user.role === "CENTER" ? { centerId: user.centerId ?? "__none__" } : {} }),
   ]);
   return { rows, total, pages: Math.max(1, Math.ceil(total / AUDIT_PAGE_SIZE)), entities: entities.map((e) => e.entity).sort() };
 }

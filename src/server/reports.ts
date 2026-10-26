@@ -40,8 +40,7 @@ function monthBounds(month: string) {
 /** Builds all report tables, or only `only` (CSV export) to skip the expensive ones it does not need. */
 export async function buildReports(user: SessionUser, p: ReportParams, only?: string): Promise<ReportTable[]> {
   const want = (key: string) => !only || only === key;
-  const isSuper = user.role === "SUPER_ADMIN";
-  const isAdmin = isSuper || user.role === "CENTER_ADMIN";
+  const isSuper = user.role === "ADMIN";
 
   // Lead scope: role scope + optional center (Super Admin) + created-date range
   const and: Prisma.LeadWhereInput[] = [leadScope(user)];
@@ -127,12 +126,12 @@ export async function buildReports(user: SessionUser, p: ReportParams, only?: st
     });
   }
 
-  // 3. Counselor-wise performance + follow-up compliance
+  // 3. Counsellor-wise performance + follow-up compliance
   if (want("counselors")) {
     const counselorWhere: Prisma.UserWhereInput = isSuper
-      ? { role: "COUNSELOR", ...(p.center ? { centerId: p.center } : {}) }
-      : user.role === "CENTER_ADMIN"
-        ? { role: "COUNSELOR", centerId: user.centerId ?? "__none__" }
+      ? { role: "COUNSELLOR", ...(p.center ? { centerId: p.center } : {}) }
+      : user.role === "CENTER"
+        ? { role: "COUNSELLOR", centerId: user.centerId ?? "__none__" }
         : { id: user.id };
     const now = new Date();
     const fuWhere: Prisma.FollowUpWhereInput = {
@@ -148,11 +147,11 @@ export async function buildReports(user: SessionUser, p: ReportParams, only?: st
     ]);
     tables.push({
       key: "counselors",
-      title: "Counselor performance",
+      title: "Counsellor performance",
       subtitle: "Leads created in the period · follow-ups due in the period · on time = done within 24 h of the due time (past-due follow-ups only)",
       barKey: "admissions",
       columns: [
-        { key: "counselor", label: "Counselor" },
+        { key: "counselor", label: "Counsellor" },
         ...(isSuper ? [{ key: "center", label: "Center" }] : []),
         { key: "leads", label: "Leads", numeric: true },
         { key: "contacted", label: "Contacted", numeric: true },
@@ -290,41 +289,6 @@ export async function buildReports(user: SessionUser, p: ReportParams, only?: st
     });
   }
 
-  // 8. Partner referrals (admins)
-  if (isAdmin && want("partners")) {
-    const [partners, pAll, pWon, pOpen] = await Promise.all([
-      db.user.findMany({
-        where: { role: "PARTNER", ...(isSuper ? {} : { centerId: user.centerId ?? "__none__" }) },
-        select: { id: true, name: true, organizationName: true },
-        orderBy: { name: "asc" },
-      }),
-      db.lead.groupBy({ by: ["partnerId"], where: withScope({ partnerId: { not: null } }), _count: { _all: true } }),
-      db.lead.groupBy({ by: ["partnerId"], where: withScope({ ...WON, partnerId: { not: null } }), _count: { _all: true } }),
-      db.lead.groupBy({ by: ["partnerId"], where: withScope({ stage: { category: "OPEN" }, partnerId: { not: null } }), _count: { _all: true } }),
-    ]);
-    tables.push({
-      key: "partners",
-      title: "Partner referrals",
-      subtitle: "Referrals received in the period, by business partner",
-      barKey: "referrals",
-      columns: [
-        { key: "partner", label: "Partner" },
-        { key: "organisation", label: "Organisation" },
-        { key: "referrals", label: "Referrals", numeric: true },
-        { key: "open", label: "Still open", numeric: true },
-        { key: "admissions", label: "Admissions", numeric: true },
-        { key: "conversion", label: "Conversion", numeric: true },
-      ],
-      rows: partners
-        .map((pt) => {
-          const n = sumBy(pAll, (x) => x.partnerId, pt.id);
-          const won = sumBy(pWon, (x) => x.partnerId, pt.id);
-          return { partner: pt.name, organisation: pt.organizationName ?? "—", referrals: n, open: sumBy(pOpen, (x) => x.partnerId, pt.id), admissions: won, conversion: pctLabel(won, n) };
-        })
-        .sort((a, b) => b.referrals - a.referrals),
-    });
-  }
-
   if (want("targets")) tables.push(await targetReport(user, p));
   return tables;
 }
@@ -332,12 +296,12 @@ export async function buildReports(user: SessionUser, p: ReportParams, only?: st
 /** Target vs achievement for one month: leads created and admissions confirmed in that month. */
 async function targetReport(user: SessionUser, p: ReportParams): Promise<ReportTable> {
   const { start, end } = monthBounds(p.month);
-  const isSuper = user.role === "SUPER_ADMIN";
+  const isSuper = user.role === "ADMIN";
   const targetWhere: Prisma.TargetWhereInput = isSuper
     ? p.center
       ? { OR: [{ centerId: p.center }, { user: { centerId: p.center } }] }
       : {}
-    : user.role === "CENTER_ADMIN"
+    : user.role === "CENTER"
       ? { OR: [{ centerId: user.centerId ?? "__none__" }, { user: { centerId: user.centerId ?? "__none__" } }] }
       : { userId: user.id };
 
@@ -365,7 +329,7 @@ async function targetReport(user: SessionUser, p: ReportParams): Promise<ReportT
       const won = wonChanges.filter((w) => (isUser ? w.lead.counselorId === t.userId : w.lead.centerId === t.centerId)).length;
       return {
         name: isUser ? (t.user?.name ?? "—") : (t.center?.name ?? "—"),
-        type: isUser ? "Counselor" : "Center",
+        type: isUser ? "Counsellor" : "Center",
         leadsTarget: t.leadsTarget,
         leads,
         leadsPct: pctLabel(leads, t.leadsTarget),

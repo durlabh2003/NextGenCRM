@@ -38,7 +38,7 @@ export async function loginAction(_prev: ActionState, formData: FormData): Promi
     attempts.set(email, { count: r.count + 1, until: Date.now() + LOCK_MS });
     return { ok: false, error: "Invalid email or password." };
   }
-  if (!user.isActive || (user.role !== "SUPER_ADMIN" && user.center && !user.center.isActive)) {
+  if (!user.isActive || (user.role !== "ADMIN" && user.center && !user.center.isActive)) {
     return { ok: false, error: "Your account is deactivated. Contact the administrator." };
   }
   attempts.delete(email);

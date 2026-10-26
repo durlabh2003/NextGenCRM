@@ -9,7 +9,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   const items: NavItem[] = [
     { href: "/dashboard", label: "Dashboard", icon: "dashboard" },
-    { href: "/leads", label: user.role === "PARTNER" ? "My Referrals" : "Leads", icon: "leads" },
+    { href: "/leads", label: "Leads", icon: "leads" },
   ];
   if (can(user, "followup.manage")) items.push({ href: "/follow-ups", label: "Follow-ups", icon: "followups" });
   if (can(user, "lead.import")) items.push({ href: "/leads/import", label: "Import Leads", icon: "import" });
@@ -32,7 +32,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <Sidebar items={items} />
         </div>
         <div className="border-t border-slate-100 p-3 text-xs text-slate-500">
-          {user.centerName ?? (user.role === "SUPER_ADMIN" ? "All centers" : "")}
+          {user.centerName ?? (user.role === "ADMIN" ? "All centers" : "")}
         </div>
       </aside>
 
@@ -42,7 +42,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <span className="text-sm font-semibold">NextGen CRM</span>
         </div>
         <div className="hidden text-sm text-slate-500 lg:block">
-          {user.role === "SUPER_ADMIN" ? "Owner workspace · all centers" : user.centerName}
+          {user.role === "ADMIN" ? "Owner workspace · all centers" : user.centerName}
         </div>
         <div className="flex items-center gap-3">
           <div className="hidden text-right sm:block">

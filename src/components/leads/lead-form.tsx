@@ -16,10 +16,8 @@ type Props = {
   lead?: Lead;
   cancelHref: string;
   perms: {
-    isPartner: boolean;
     chooseCenter: boolean;
     assign: boolean;
-    setPartner: boolean;
   };
   fixedCenterId?: string | null;
 };
@@ -90,14 +88,11 @@ export function LeadForm({ mode, action, options, lead, cancelHref, perms, fixed
         />
         <SelectField label="Preferred university" name="universityId" options={options.universities.map((u) => ({ value: u.id, label: u.name }))} defaultValue={lead?.universityId ?? ""} errors={fe.universityId} />
         <SelectField label="Study mode" name="studyMode" options={STUDY_MODES} defaultValue={lead?.studyMode ?? ""} errors={fe.studyMode} />
-        {!perms.isPartner && (
-          <SelectField label="Admission session" name="sessionId" options={options.sessions.map((s) => ({ value: s.id, label: s.name }))} defaultValue={lead?.sessionId ?? ""} errors={fe.sessionId} />
-        )}
+        <SelectField label="Admission session" name="sessionId" options={options.sessions.map((s) => ({ value: s.id, label: s.name }))} defaultValue={lead?.sessionId ?? ""} errors={fe.sessionId} />
         <TextAreaField className="sm:col-span-2 lg:col-span-3" label="Career goals" name="careerGoals" defaultValue={lead?.careerGoals ?? ""} errors={fe.careerGoals} />
       </Section>
 
-      {!perms.isPartner && (
-        <Section title="Source & campaign">
+      <Section title="Source & campaign">
           <SelectField label="Lead source" name="source" options={LEAD_SOURCES} placeholder={false} defaultValue={lead?.source ?? "OTHER"} errors={fe.source} />
           <TextField label="Campaign name" name="campaignName" defaultValue={lead?.campaignName ?? ""} errors={fe.campaignName} />
           <TextField label="Consent source" name="consentSource" placeholder="e.g. Lead form consent, Verbal" defaultValue={lead?.consentSource ?? ""} errors={fe.consentSource} />
@@ -105,10 +100,8 @@ export function LeadForm({ mode, action, options, lead, cancelHref, perms, fixed
           <TextField label="UTM medium" name="utmMedium" defaultValue={lead?.utmMedium ?? ""} errors={fe.utmMedium} />
           <TextField label="UTM campaign" name="utmCampaign" defaultValue={lead?.utmCampaign ?? ""} errors={fe.utmCampaign} />
         </Section>
-      )}
 
-      {!perms.isPartner && (
-        <Section title="Assignment & status">
+      <Section title="Assignment & status">
           {perms.chooseCenter ? (
             <SelectField
               label="Center"
@@ -125,7 +118,7 @@ export function LeadForm({ mode, action, options, lead, cancelHref, perms, fixed
           {perms.assign ? (
             <SelectField
               key={centerId}
-              label="Counselor"
+              label="Counsellor"
               name="counselorId"
               options={counselors.map((c) => ({ value: c.id, label: c.name }))}
               placeholder="Unassigned"
@@ -133,17 +126,7 @@ export function LeadForm({ mode, action, options, lead, cancelHref, perms, fixed
               errors={fe.counselorId}
             />
           ) : (
-            <TextField label="Counselor" name="_counselor" disabled defaultValue={mode === "create" ? "You" : (options.counselors.find((c) => c.id === lead?.counselorId)?.name ?? "—")} />
-          )}
-          {perms.setPartner && (
-            <SelectField
-              label="Referral partner"
-              name="partnerId"
-              options={options.partners.map((p) => ({ value: p.id, label: p.organizationName ? `${p.name} — ${p.organizationName}` : p.name }))}
-              placeholder="None"
-              defaultValue={lead?.partnerId ?? ""}
-              errors={fe.partnerId}
-            />
+            <TextField label="Counsellor" name="_counselor" disabled defaultValue={mode === "create" ? "You" : (options.counselors.find((c) => c.id === lead?.counselorId)?.name ?? "—")} />
           )}
           <SelectField
             label="Stage"
@@ -170,14 +153,13 @@ export function LeadForm({ mode, action, options, lead, cancelHref, perms, fixed
           )}
           <TextAreaField className="sm:col-span-2 lg:col-span-3" label="Counselling notes" name="counsellingNotes" rows={4} defaultValue={lead?.counsellingNotes ?? ""} errors={fe.counsellingNotes} />
         </Section>
-      )}
 
       <div className="sticky bottom-0 -mx-4 flex justify-end gap-2 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-xl sm:border">
         <LinkButton href={cancelHref} variant="secondary">
           Cancel
         </LinkButton>
         <Button type="submit" disabled={pending}>
-          {pending ? "Saving…" : mode === "create" ? (perms.isPartner ? "Submit referral" : "Create lead") : "Save changes"}
+          {pending ? "Saving…" : mode === "create" ? "Create lead" : "Save changes"}
         </Button>
       </div>
     </form>

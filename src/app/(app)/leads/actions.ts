@@ -11,7 +11,6 @@ import {
   followUpInputSchema,
   formToObject,
   leadInputSchema,
-  referralInputSchema,
   stageChangeSchema,
   type ActionState,
 } from "@/lib/validators";
@@ -39,15 +38,7 @@ const VALIDATION_ERROR = "Please fix the highlighted fields.";
 
 export async function createLeadAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const user = await requireUser();
-  const raw = formToObject(fd);
-  let candidate: unknown = raw;
-  if (user.role === "PARTNER") {
-    // Partners can only submit the referral subset; everything else is decided server-side.
-    const r = referralInputSchema.safeParse(raw);
-    if (!r.success) return { ok: false, error: VALIDATION_ERROR, fieldErrors: r.error.flatten().fieldErrors };
-    candidate = { ...r.data, source: "BUSINESS_PARTNER" };
-  }
-  const parsed = leadInputSchema.safeParse(candidate);
+  const parsed = leadInputSchema.safeParse(formToObject(fd));
   if (!parsed.success) return { ok: false, error: VALIDATION_ERROR, fieldErrors: parsed.error.flatten().fieldErrors };
 
   let target: string;
@@ -96,7 +87,7 @@ export async function logActivityAction(_prev: ActionState, fd: FormData): Promi
   if (!parsed.success) return { ok: false, error: VALIDATION_ERROR, fieldErrors: parsed.error.flatten().fieldErrors };
   if (!parsed.data.notes && !parsed.data.outcome) return { ok: false, error: "Add an outcome or a note.", fieldErrors: { notes: ["Required"] } };
   try {
-    await logActivity(user, { ...parsed.data, shareWithPartner: parsed.data.shareWithPartner === "on" });
+    await logActivity(user, parsed.data);
   } catch (e) {
     return toState(e);
   }

@@ -10,7 +10,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   if (tabs.length === 0) notFound();
   return (
     <div>
-      <PageHeader title="Administration" subtitle={user.role === "SUPER_ADMIN" ? "Centers, users, masters, targets and audit trail" : `${user.centerName} · counselors, targets and audit trail`} />
+      <PageHeader title="Administration" subtitle={user.role === "ADMIN" ? "Centers, users, masters, targets and audit trail" : `${user.centerName} · counsellors, targets and audit trail`} />
       <AdminTabs tabs={tabs} />
       {children}
     </div>

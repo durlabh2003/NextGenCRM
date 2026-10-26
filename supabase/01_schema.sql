@@ -1,18 +1,20 @@
 -- ═══════════════════════════════════════════════════════════════════════════
 -- NextGen Education CRM — STEP 1 of 2: full database schema for Supabase
--- Run in Supabase → SQL Editor → New query → paste → Run.
--- Creates 9 enums, 18 tables, indexes, foreign keys, registers the Prisma
--- migration (so `prisma migrate deploy` treats it as applied) and locks the
--- tables against Supabase's public REST API (the app connects directly).
--- Run ONCE on an empty project. Then run 02_seed.sql.
+-- Supabase → SQL Editor → New query → paste → Run.  Run ONCE on an empty DB
+-- (already ran an older version? run 00_reset.sql first).
+-- Creates enums, 18 tables, indexes and foreign keys; locks the tables against
+-- Supabase's public API; registers the Prisma migration "0_init" so
+-- `prisma migrate deploy` treats it as already applied.
+-- User roles: ADMIN, CENTER, COUNSELLOR
 -- ═══════════════════════════════════════════════════════════════════════════
 
 BEGIN;
 
 -- NextGen Education Services CRM — initial schema (matches prisma/schema.prisma)
+-- Roles: ADMIN, CENTER, COUNSELLOR
 
 -- CreateEnum
-CREATE TYPE "Role" AS ENUM ('SUPER_ADMIN', 'CENTER_ADMIN', 'COUNSELOR', 'PARTNER');
+CREATE TYPE "Role" AS ENUM ('ADMIN', 'CENTER', 'COUNSELLOR');
 
 -- CreateEnum
 CREATE TYPE "LeadSource" AS ENUM ('META_ADS', 'FACEBOOK', 'INSTAGRAM', 'WEBSITE', 'WHATSAPP', 'GOOGLE', 'ORGANIC', 'STUDENT_REFERRAL', 'BUSINESS_PARTNER', 'CALLING', 'WALK_IN', 'OTHER');
@@ -67,7 +69,6 @@ CREATE TABLE "User" (
     "isActive" BOOLEAN NOT NULL DEFAULT true,
     "canCreateLeads" BOOLEAN NOT NULL DEFAULT true,
     "canUploadDocuments" BOOLEAN NOT NULL DEFAULT false,
-    "organizationName" TEXT,
     "lastLoginAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
@@ -193,7 +194,6 @@ CREATE TABLE "Lead" (
     "utmCampaign" TEXT,
     "centerId" TEXT NOT NULL,
     "counselorId" TEXT,
-    "partnerId" TEXT,
     "createdById" TEXT NOT NULL,
     "stageId" TEXT NOT NULL,
     "priority" "Priority" NOT NULL DEFAULT 'WARM',
@@ -220,7 +220,6 @@ CREATE TABLE "Activity" (
     "type" "ActivityType" NOT NULL,
     "outcome" TEXT,
     "notes" TEXT,
-    "internal" BOOLEAN NOT NULL DEFAULT true,
     "meta" JSONB,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
@@ -361,9 +360,6 @@ CREATE INDEX "Lead_centerId_deletedAt_idx" ON "Lead"("centerId", "deletedAt");
 CREATE INDEX "Lead_counselorId_idx" ON "Lead"("counselorId");
 
 -- CreateIndex
-CREATE INDEX "Lead_partnerId_idx" ON "Lead"("partnerId");
-
--- CreateIndex
 CREATE INDEX "Lead_stageId_idx" ON "Lead"("stageId");
 
 -- CreateIndex
@@ -451,9 +447,6 @@ ALTER TABLE "Lead" ADD CONSTRAINT "Lead_centerId_fkey" FOREIGN KEY ("centerId") 
 ALTER TABLE "Lead" ADD CONSTRAINT "Lead_counselorId_fkey" FOREIGN KEY ("counselorId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "Lead" ADD CONSTRAINT "Lead_partnerId_fkey" FOREIGN KEY ("partnerId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
--- AddForeignKey
 ALTER TABLE "Lead" ADD CONSTRAINT "Lead_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -510,6 +503,19 @@ ALTER TABLE "Target" ADD CONSTRAINT "Target_centerId_fkey" FOREIGN KEY ("centerI
 -- AddForeignKey
 ALTER TABLE "AuditLog" ADD CONSTRAINT "AuditLog_actorId_fkey" FOREIGN KEY ("actorId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
+-- Security (Supabase): the CRM connects to Postgres directly as the table owner, which RLS does not affect.
+-- Enabling RLS with no policies + revoking grants means Supabase's public REST/GraphQL API keys can read or write nothing.
+DO $$
+DECLARE t text;
+BEGIN
+  FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+      EXECUTE format('REVOKE ALL ON TABLE public.%I FROM anon, authenticated', t);
+    END IF;
+  END LOOP;
+END $$;
+
 -- ── Register this schema as Prisma migration "0_init" ──────────────────────
 CREATE TABLE IF NOT EXISTS "_prisma_migrations" (
     "id"                  VARCHAR(36) PRIMARY KEY NOT NULL,
@@ -521,22 +527,8 @@ CREATE TABLE IF NOT EXISTS "_prisma_migrations" (
     "started_at"          TIMESTAMPTZ NOT NULL DEFAULT now(),
     "applied_steps_count" INTEGER NOT NULL DEFAULT 0
 );
+ALTER TABLE "_prisma_migrations" ENABLE ROW LEVEL SECURITY;
 INSERT INTO "_prisma_migrations" ("id","checksum","finished_at","migration_name","applied_steps_count")
-VALUES (gen_random_uuid()::text, '85ecc945b85d19b6ac66136cfb8dedbd525e5f3beff58a99dd62e0c8f15fc005', now(), '0_init', 1);
-
--- ── Security: block Supabase's auto-generated REST/GraphQL API ─────────────
--- The CRM talks to Postgres directly (as the "postgres" owner role, which is
--- not affected by RLS). Enabling RLS with no policies + revoking grants means
--- the public anon/authenticated API keys can read or write NOTHING.
-DO $$
-DECLARE t text;
-BEGIN
-  FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP
-    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
-      EXECUTE format('REVOKE ALL ON TABLE public.%I FROM anon, authenticated', t);
-    END IF;
-  END LOOP;
-END $$;
+VALUES (gen_random_uuid()::text, '56558838228aaf006d0c636df101fdcf1cb233c7735ba6fbf1516b262040208b', now(), '0_init', 1);
 
 COMMIT;

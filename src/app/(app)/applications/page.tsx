@@ -30,7 +30,7 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
   const [{ rows, total, pages, byStage }, options, centers] = await Promise.all([
     listApplications(user, f),
     getApplicationOptions(),
-    user.role === "SUPER_ADMIN" ? db.center.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }) : Promise.resolve([]),
+    user.role === "ADMIN" ? db.center.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }) : Promise.resolve([]),
   ]);
   const countFor = (id: string) => byStage.find((b) => b.stageId === id)?._count._all ?? 0;
   const allCount = byStage.reduce((n, b) => n + b._count._all, 0);
@@ -82,7 +82,7 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
               ))}
             </select>
           </label>
-          {user.role === "SUPER_ADMIN" && (
+          {user.role === "ADMIN" && (
             <label className="block">
               <span className="label">Center</span>
               <select name="center" defaultValue={f.center ?? ""} className="field">
@@ -129,7 +129,7 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
                   <th className="px-4 py-2 font-semibold">Session · Mode</th>
                   <th className="px-4 py-2 font-semibold">Stage</th>
                   <th className="px-4 py-2 font-semibold">App / Enrollment no.</th>
-                  {user.role !== "COUNSELOR" && <th className="px-4 py-2 font-semibold">Counselor</th>}
+                  {user.role !== "COUNSELLOR" && <th className="px-4 py-2 font-semibold">Counsellor</th>}
                   <th className="px-4 py-2 font-semibold">Updated</th>
                 </tr>
               </thead>
@@ -142,7 +142,7 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
                       </Link>
                       <p className="font-mono text-xs text-slate-500">
                         {a.lead.leadCode}
-                        {user.role === "SUPER_ADMIN" && ` · ${a.lead.center.code}`}
+                        {user.role === "ADMIN" && ` · ${a.lead.center.code}`}
                       </p>
                     </td>
                     <td className="px-4 py-2">
@@ -162,7 +162,7 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
                       {a.applicationNo ?? "—"}
                       {a.enrollmentNo && <p className="text-emerald-700">{a.enrollmentNo}</p>}
                     </td>
-                    {user.role !== "COUNSELOR" && <td className="px-4 py-2 text-slate-600">{a.lead.counselor?.name ?? "—"}</td>}
+                    {user.role !== "COUNSELLOR" && <td className="px-4 py-2 text-slate-600">{a.lead.counselor?.name ?? "—"}</td>}
                     <td className="px-4 py-2 text-slate-500">{formatDate(a.updatedAt)}</td>
                   </tr>
                 ))}

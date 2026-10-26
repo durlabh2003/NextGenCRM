@@ -89,16 +89,16 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const p = parseReportParams(await searchParams);
   const [tables, centers] = await Promise.all([
     buildReports(user, p),
-    user.role === "SUPER_ADMIN" ? db.center.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }) : Promise.resolve([]),
+    user.role === "ADMIN" ? db.center.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }) : Promise.resolve([]),
   ]);
   const period = p.from || p.to ? `${p.from ?? "start"} → ${p.to ?? "today"}` : "All time";
-  const wide = new Set(["counselors", "centers", "targets", "partners"]);
+  const wide = new Set(["counselors", "centers", "targets"]);
 
   return (
     <div>
       <PageHeader
         title="Reports"
-        subtitle={`${period}${user.role === "CENTER_ADMIN" ? ` · ${user.centerName}` : user.role === "COUNSELOR" ? " · your leads" : ""}`}
+        subtitle={`${period}${user.role === "CENTER" ? ` · ${user.centerName}` : user.role === "COUNSELLOR" ? " · your leads" : ""}`}
       />
 
       <Card className="mb-5 p-4">
@@ -129,7 +129,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             <span className="label">Target month</span>
             <input type="month" name="month" defaultValue={p.month} className="field" />
           </label>
-          {user.role === "SUPER_ADMIN" && (
+          {user.role === "ADMIN" && (
             <label className="block">
               <span className="label">Center</span>
               <select name="center" defaultValue={p.center ?? ""} className="field">

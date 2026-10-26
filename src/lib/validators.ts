@@ -62,7 +62,6 @@ export const leadInputSchema = z.object({
   utmCampaign: optText(120),
   centerId: optId,
   counselorId: optId,
-  partnerId: optId,
   priority: PriorityEnum.default("WARM"),
   stageId: optId,
   nextFollowUpAt: z.string().optional(), // datetime-local in IST
@@ -73,29 +72,11 @@ export const leadInputSchema = z.object({
 });
 export type LeadInput = z.infer<typeof leadInputSchema>;
 
-/** Partners submit a reduced referral form. */
-export const referralInputSchema = leadInputSchema.pick({
-  fullName: true,
-  mobile: true,
-  whatsapp: true,
-  email: true,
-  city: true,
-  state: true,
-  qualification: true,
-  passingYear: true,
-  courseId: true,
-  specializationId: true,
-  universityId: true,
-  studyMode: true,
-  careerGoals: true,
-});
-
 export const activityInputSchema = z.object({
   leadId: z.string().min(1),
   type: z.enum(["CALL", "WHATSAPP", "EMAIL", "SMS", "MEETING", "NOTE"]),
   outcome: optText(200),
   notes: optText(5000),
-  shareWithPartner: z.literal("on").optional(),
 });
 
 export const followUpInputSchema = z.object({
@@ -140,7 +121,6 @@ export const leadFiltersSchema = z.object({
   q: z.string().trim().max(100).optional(),
   center: z.string().optional(),
   counselor: z.string().optional(), // id | "none"
-  partner: z.string().optional(),
   stage: csv,
   priority: csv,
   source: csv,
@@ -234,7 +214,7 @@ export const centerInputSchema = z.object({
   isActive: checkbox,
 });
 
-export const RoleEnum = z.enum(["SUPER_ADMIN", "CENTER_ADMIN", "COUNSELOR", "PARTNER"]);
+export const RoleEnum = z.enum(["ADMIN", "CENTER", "COUNSELLOR"]);
 
 const password = z
   .string()
@@ -250,7 +230,6 @@ export const userInputSchema = z.object({
   phone: optText(20),
   role: RoleEnum,
   centerId: optId,
-  organizationName: optText(160),
   password: password.optional(), // required on create, optional (reset) on edit
   isActive: checkbox,
   canCreateLeads: checkbox,

@@ -53,7 +53,7 @@ export default async function DashboardPage() {
   const today = istDayBounds();
   const now = new Date();
   const and = (w: Prisma.LeadWhereInput): Prisma.LeadWhereInput => ({ AND: [scope, w] });
-  const isAdmin = user.role === "SUPER_ADMIN" || user.role === "CENTER_ADMIN";
+  const isAdmin = user.role === "ADMIN" || user.role === "CENTER";
 
   const [total, newToday, hotOpen, dueToday, overdue, won, unassigned, stages, byStage, bySource] = await Promise.all([
     db.lead.count({ where: scope }),
@@ -81,7 +81,7 @@ export default async function DashboardPage() {
   if (isAdmin) {
     const [counselors, leadsBy, wonBy, overdueBy] = await Promise.all([
       db.user.findMany({
-        where: { role: "COUNSELOR", ...(user.role === "CENTER_ADMIN" ? { centerId: user.centerId } : {}) },
+        where: { role: "COUNSELLOR", ...(user.role === "CENTER" ? { centerId: user.centerId } : {}) },
         select: { id: true, name: true, isActive: true, center: { select: { code: true } } },
       }),
       db.lead.groupBy({ by: ["counselorId"], where: scope, _count: { _all: true } }),
@@ -94,25 +94,66 @@ export default async function DashboardPage() {
       .sort((a, b) => b.won - a.won || b.leads - a.leads);
   }
 
-  const greeting = user.role === "PARTNER" ? "Your referrals at a glance" : user.role === "COUNSELOR" ? "Your pipeline today" : user.role === "CENTER_ADMIN" ? `${user.centerName} overview` : "All centers overview";
+  // First-run checklist for a fresh (empty) installation
+  const setup: { done: boolean; label: string; href: string }[] =
+    user.role === "ADMIN"
+      ? await Promise.all([
+          db.center.count(),
+          db.user.count({ where: { role: "COUNSELLOR" } }),
+          db.course.count(),
+          db.university.count(),
+          db.admissionSession.count(),
+        ]).then(([centers, counsellors, courses, universities, sessions]) => [
+          { done: centers > 0, label: "Add your centers", href: "/admin/centers" },
+          { done: counsellors > 0, label: "Create Center and Counsellor logins", href: "/admin/users" },
+          { done: courses > 0 && universities > 0, label: "Add courses, specializations and universities", href: "/admin/masters" },
+          { done: sessions > 0, label: "Add admission sessions", href: "/admin/masters" },
+          { done: total > 0, label: "Add or import your first leads", href: "/leads/new" },
+        ])
+      : [];
+  const setupLeft = setup.filter((s) => !s.done).length;
+
+  const greeting = user.role === "COUNSELLOR" ? "Your pipeline today" : user.role === "CENTER" ? `${user.centerName} overview` : "All centers overview";
 
   return (
     <div>
       <PageHeader title={`Welcome, ${user.name.split(" ")[0]}`} subtitle={greeting} />
 
+      {setupLeft > 0 && (
+        <Card className="mb-5">
+          <CardHeader title="Get started" subtitle={`${setup.length - setupLeft} of ${setup.length} steps done`} />
+          <ol className="divide-y divide-slate-100">
+            {setup.map((s, i) => (
+              <li key={s.label} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+                <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${s.done ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>
+                  {s.done ? "✓" : i + 1}
+                </span>
+                {s.done ? (
+                  <span className="text-slate-500 line-through">{s.label}</span>
+                ) : (
+                  <Link href={s.href} className="font-medium text-brand-700 hover:underline">
+                    {s.label} →
+                  </Link>
+                )}
+              </li>
+            ))}
+          </ol>
+        </Card>
+      )}
+
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
-        <Stat label={user.role === "PARTNER" ? "Referrals" : "Total leads"} value={total} href="/leads" />
+        <Stat label="Total leads" value={total} href="/leads" />
         <Stat label="New today" value={newToday} />
-        {user.role !== "PARTNER" && <Stat label="Hot & open" value={hotOpen} href="/leads?priority=HOT" />}
-        {user.role !== "PARTNER" && <Stat label="Follow-ups left today" value={dueToday} href="/leads?fu=today" />}
-        {user.role !== "PARTNER" && <Stat label="Overdue follow-ups" value={overdue} href="/leads?fu=overdue" hint={overdue ? "Needs attention" : "All caught up"} />}
+        <Stat label="Hot & open" value={hotOpen} href="/leads?priority=HOT" />
+        <Stat label="Follow-ups left today" value={dueToday} href="/leads?fu=today" />
+        <Stat label="Overdue follow-ups" value={overdue} href="/leads?fu=overdue" hint={overdue ? "Needs attention" : "All caught up"} />
         <Stat label="Admissions confirmed" value={won} />
         <Stat label="Conversion rate" value={`${conversion}%`} hint="Confirmed ÷ all leads" />
       </div>
 
       {isAdmin && unassigned > 0 && (
         <Link href="/leads?counselor=none" className="mt-4 block rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 hover:bg-amber-100">
-          <strong>{unassigned}</strong> open lead{unassigned === 1 ? " is" : "s are"} not assigned to a counselor →
+          <strong>{unassigned}</strong> open lead{unassigned === 1 ? " is" : "s are"} not assigned to a counsellor →
         </Link>
       )}
 
@@ -129,13 +170,13 @@ export default async function DashboardPage() {
 
       {isAdmin && team.length > 0 && (
         <Card className="mt-5">
-          <CardHeader title="Counselor performance" subtitle="All-time, within your scope" />
+          <CardHeader title="Counsellor performance" subtitle="All-time, within your scope" />
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
                 <tr>
-                  <th className="px-4 py-2 font-semibold">Counselor</th>
-                  {user.role === "SUPER_ADMIN" && <th className="px-4 py-2 font-semibold">Center</th>}
+                  <th className="px-4 py-2 font-semibold">Counsellor</th>
+                  {user.role === "ADMIN" && <th className="px-4 py-2 font-semibold">Center</th>}
                   <th className="px-4 py-2 text-right font-semibold">Leads</th>
                   <th className="px-4 py-2 text-right font-semibold">Admissions</th>
                   <th className="px-4 py-2 text-right font-semibold">Conversion</th>
@@ -150,7 +191,7 @@ export default async function DashboardPage() {
                         {t.name}
                       </Link>
                     </td>
-                    {user.role === "SUPER_ADMIN" && <td className="px-4 py-2 text-slate-600">{t.group}</td>}
+                    {user.role === "ADMIN" && <td className="px-4 py-2 text-slate-600">{t.group}</td>}
                     <td className="px-4 py-2 text-right tabular-nums">{t.leads}</td>
                     <td className="px-4 py-2 text-right tabular-nums">{t.won}</td>
                     <td className="px-4 py-2 text-right tabular-nums">{t.leads ? ((t.won / t.leads) * 100).toFixed(1) : "0.0"}%</td>

@@ -7,3 +7,6 @@ out
 uploads
 .claude/settings.local.json
 vercel-env.txt
+
+# local SQL with credentials
+supabase/*.local.sql

@@ -11,7 +11,7 @@ import { LEAD_SOURCES, PRIORITIES, label } from "@/lib/constants";
 import { cn, formatDate, formatDateTime } from "@/lib/utils";
 import type { ActionState } from "@/lib/validators";
 
-type Perms = { bulk: boolean; transfer: boolean; delete: boolean; export: boolean; showCenter: boolean; showCounselor: boolean; isPartner: boolean };
+type Perms = { bulk: boolean; transfer: boolean; delete: boolean; export: boolean; showCenter: boolean; showCounselor: boolean };
 
 function SortHeader({ field, children, className }: { field: string; children: React.ReactNode; className?: string }) {
   const sp = useSearchParams();
@@ -79,8 +79,8 @@ export function LeadTable({ rows, perms, options }: { rows: LeadListRow[]; perms
           <p className="mr-2 self-center text-sm font-medium text-brand-900">{selected.size} selected</p>
           <select name="action" value={bulk} onChange={(e) => setBulk(e.target.value as typeof bulk)} className="field w-auto" required>
             <option value="">Choose action…</option>
-            <option value="assign">Assign counselor</option>
-            <option value="unassign">Remove counselor</option>
+            <option value="assign">Assign counsellor</option>
+            <option value="unassign">Remove counsellor</option>
             {perms.transfer && <option value="transfer">Transfer to center</option>}
             <option value="stage">Change stage</option>
             <option value="priority">Change priority</option>
@@ -88,7 +88,7 @@ export function LeadTable({ rows, perms, options }: { rows: LeadListRow[]; perms
           </select>
           {bulk === "assign" && (
             <select name="counselorId" className="field w-auto" required>
-              <option value="">Counselor…</option>
+              <option value="">Counsellor…</option>
               {options.counselors.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -184,7 +184,7 @@ export function LeadTable({ rows, perms, options }: { rows: LeadListRow[]; perms
               <SortHeader field="priority">Priority</SortHeader>
               <th className="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Source</th>
               {perms.showCenter && <th className="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Center</th>}
-              {perms.showCounselor && <th className="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Counselor</th>}
+              {perms.showCounselor && <th className="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Counsellor</th>}
               <SortHeader field="nextFollowUpAt">Next follow-up</SortHeader>
               <SortHeader field="createdAt">Created</SortHeader>
             </tr>
@@ -203,9 +203,9 @@ export function LeadTable({ rows, perms, options }: { rows: LeadListRow[]; perms
                   </Link>
                   <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
                     <span className="font-mono">{r.leadCode}</span>
-                    {!perms.isPartner && <span>· {r.mobile}</span>}
+                    <span>· {r.mobile}</span>
                     {r.city && <span>· {r.city}</span>}
-                    {r.isDuplicate && !perms.isPartner && <DuplicateBadge />}
+                    {r.isDuplicate && <DuplicateBadge />}
                   </div>
                 </td>
                 <td className="px-3 py-2.5 text-slate-700">
@@ -220,7 +220,6 @@ export function LeadTable({ rows, perms, options }: { rows: LeadListRow[]; perms
                 </td>
                 <td className="whitespace-nowrap px-3 py-2.5 text-slate-700">
                   {label(LEAD_SOURCES, r.source)}
-                  {r.partner && !perms.isPartner && <div className="text-xs text-slate-500">via {r.partner.organizationName ?? r.partner.name}</div>}
                 </td>
                 {perms.showCenter && <td className="whitespace-nowrap px-3 py-2.5 text-slate-700">{r.center.code}</td>}
                 {perms.showCounselor && (

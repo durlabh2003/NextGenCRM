@@ -39,9 +39,7 @@ export default async function LeadDetailPage({
   const lead = await getLeadForUser(user, id);
   if (!lead) notFound();
 
-  const isPartner = user.role === "PARTNER";
   const canEdit = can(user, "lead.update");
-  const internal = can(user, "lead.viewInternal");
   const isOpen = lead.stage.category === "OPEN";
 
   const [stages, lostReasons] = canEdit
@@ -57,14 +55,14 @@ export default async function LeadDetailPage({
     canApply ? getApplicationOptions() : Promise.resolve(null),
   ]);
 
-  const activities = internal ? lead.activities : lead.activities.filter((a) => !a.internal);
+  const activities = lead.activities;
   const pendingFollowUps = lead.followUps.filter((f) => f.status === "PENDING");
   const pastFollowUps = lead.followUps.filter((f) => f.status !== "PENDING").slice(0, 10);
   const wa = (lead.whatsappNorm ?? lead.mobileNorm).replace(/\D/g, "");
 
   // Duplicate banner: only link to the original if this user may see it
   let dupLink: { id: string; leadCode: string } | null = null;
-  if (lead.isDuplicate && lead.duplicateOf && internal) {
+  if (lead.isDuplicate && lead.duplicateOf) {
     const visible = await getLeadForUser(user, lead.duplicateOf.id);
     dupLink = visible ? { id: visible.id, leadCode: visible.leadCode } : null;
   }
@@ -73,11 +71,11 @@ export default async function LeadDetailPage({
     <div className="space-y-5">
       {sp.created && (
         <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          {isPartner ? "Referral submitted. Thank you!" : `Lead ${lead.leadCode} created.`}
+          {`Lead ${lead.leadCode} created.`}
         </div>
       )}
       {sp.updated && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Changes saved.</div>}
-      {lead.isDuplicate && !isPartner && (
+      {lead.isDuplicate && (
         <div className="rounded-lg border border-fuchsia-200 bg-fuchsia-50 px-4 py-3 text-sm text-fuchsia-800">
           <strong>Possible duplicate.</strong>{" "}
           {dupLink ? (
@@ -89,7 +87,7 @@ export default async function LeadDetailPage({
               .
             </>
           ) : (
-            "A matching record exists elsewhere in the business. It has been flagged for Super Admin review."
+            "A matching record exists elsewhere in the business. It has been flagged for Admin review."
           )}
         </div>
       )}
@@ -100,15 +98,14 @@ export default async function LeadDetailPage({
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-semibold text-slate-900">{lead.fullName}</h1>
             <StageBadge name={lead.stage.name} color={lead.stage.color} />
-            {!isPartner && <PriorityBadge priority={lead.priority} />}
-            {lead.isDuplicate && !isPartner && <DuplicateBadge />}
+            <PriorityBadge priority={lead.priority} />
+            {lead.isDuplicate && <DuplicateBadge />}
           </div>
           <p className="mt-1 text-sm text-slate-500">
             <span className="font-mono">{lead.leadCode}</span> · Created {formatDateTime(lead.createdAt)}
-            {!isPartner && lead.createdBy && <> by {lead.createdBy.name}</>}
+            {lead.createdBy && <> by {lead.createdBy.name}</>}
           </p>
         </div>
-        {!isPartner && (
           <div className="flex flex-wrap gap-2">
             <a href={`tel:${lead.mobile.replace(/[^\d+]/g, "")}`} className="inline-flex h-9 items-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50">
               Call
@@ -123,7 +120,6 @@ export default async function LeadDetailPage({
             )}
             {canEdit && <LinkButton href={`/leads/${lead.id}/edit`}>Edit</LinkButton>}
           </div>
-        )}
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
@@ -133,9 +129,9 @@ export default async function LeadDetailPage({
             <Card>
               <CardHeader title="Student" />
               <dl className="px-4 py-2">
-                {!isPartner && <Row k="Mobile" v={lead.mobile} />}
-                {!isPartner && <Row k="WhatsApp" v={lead.whatsapp} />}
-                {!isPartner && <Row k="Email" v={lead.email} />}
+                <Row k="Mobile" v={lead.mobile} />
+                <Row k="WhatsApp" v={lead.whatsapp} />
+                <Row k="Email" v={lead.email} />
                 <Row k="Location" v={[lead.city, lead.state].filter(Boolean).join(", ")} />
                 <Row k="Qualification" v={[lead.qualification, lead.passingYear].filter(Boolean).join(" · ")} />
                 <Row k="Career goals" v={lead.careerGoals} />
@@ -153,7 +149,7 @@ export default async function LeadDetailPage({
             </Card>
           </div>
 
-          {internal && lead.counsellingNotes && (
+          {lead.counsellingNotes && (
             <Card>
               <CardHeader title="Counselling notes" />
               <p className="whitespace-pre-wrap px-4 py-3 text-sm text-slate-700">{lead.counsellingNotes}</p>
@@ -176,7 +172,7 @@ export default async function LeadDetailPage({
                           .filter(Boolean)
                           .join(" · ") || "No details yet"}
                       </p>
-                      {!isPartner && a.remarks && <p className="mt-1 whitespace-pre-wrap text-xs text-slate-600">{a.remarks}</p>}
+                      {a.remarks && <p className="mt-1 whitespace-pre-wrap text-xs text-slate-600">{a.remarks}</p>}
                     </div>
                     <AdmissionStageBadge name={a.stage.name} category={a.stage.category} />
                   </div>
@@ -217,10 +213,10 @@ export default async function LeadDetailPage({
           </Card>
 
           <Card>
-            <CardHeader title="Activity timeline" subtitle={isPartner ? "Progress updates shared with you" : `${activities.length} entries`} />
+            <CardHeader title="Activity timeline" subtitle={`${activities.length} entries`} />
             {canEdit && (
               <div className="border-b border-slate-100 p-4">
-                <ActivityForm leadId={lead.id} partnerLinked={!!lead.partnerId} />
+                <ActivityForm leadId={lead.id} />
               </div>
             )}
             <ol className="divide-y divide-slate-100">
@@ -234,7 +230,7 @@ export default async function LeadDetailPage({
                       {a.outcome && <Badge className="bg-slate-50 text-slate-700 ring-slate-200">{a.outcome}</Badge>}
                       <span className="text-xs text-slate-500">
                         {formatDateTime(a.createdAt)}
-                        {!isPartner && a.user && ` · ${a.user.name}`}
+                        {a.user && ` · ${a.user.name}`}
                       </span>
                     </div>
                     {a.notes && <p className="mt-0.5 whitespace-pre-wrap text-sm text-slate-600">{a.notes}</p>}
@@ -264,7 +260,6 @@ export default async function LeadDetailPage({
                 <FollowUpForm leadId={lead.id} />
               </div>
             )}
-            {!isPartner && (
               <ul className="divide-y divide-slate-100">
                 {pendingFollowUps.map((f) => {
                   const overdue = new Date(f.dueAt).getTime() < Date.now();
@@ -302,16 +297,13 @@ export default async function LeadDetailPage({
                 ))}
                 {lead.followUps.length === 0 && <li className="px-4 py-4 text-center text-xs text-slate-500">No follow-ups yet.</li>}
               </ul>
-            )}
           </Card>
 
-          {!isPartner && (
             <Card>
               <CardHeader title="Assignment & source" />
               <dl className="px-4 py-2">
                 <Row k="Center" v={lead.center.name} />
-                <Row k="Counselor" v={lead.counselor?.name ?? <span className="text-amber-700">Unassigned</span>} />
-                <Row k="Partner" v={lead.partner ? (lead.partner.organizationName ?? lead.partner.name) : null} />
+                <Row k="Counsellor" v={lead.counselor?.name ?? <span className="text-amber-700">Unassigned</span>} />
                 <Row k="Source" v={label(LEAD_SOURCES, lead.source)} />
                 <Row k="Campaign" v={lead.campaignName} />
                 <Row k="UTM" v={[lead.utmSource, lead.utmMedium, lead.utmCampaign].filter(Boolean).join(" / ")} />
@@ -320,7 +312,6 @@ export default async function LeadDetailPage({
                 <Row k="Updated" v={formatDate(lead.updatedAt)} />
               </dl>
             </Card>
-          )}
         </div>
       </div>
     </div>

@@ -23,7 +23,7 @@ export default async function TargetsPage({ searchParams }: { searchParams: Prom
 
   const rows = [
     ...centers.map((c) => ({ key: `c:${c.id}`, name: c.name, kind: "Center", t: forCenter(c.id) })),
-    ...counselors.map((c) => ({ key: `u:${c.id}`, name: c.name, kind: `Counselor${user.role === "SUPER_ADMIN" && c.center ? ` · ${c.center.code}` : ""}`, t: forUser(c.id) })),
+    ...counselors.map((c) => ({ key: `u:${c.id}`, name: c.name, kind: `Counsellor${user.role === "ADMIN" && c.center ? ` · ${c.center.code}` : ""}`, t: forUser(c.id) })),
   ];
 
   return (

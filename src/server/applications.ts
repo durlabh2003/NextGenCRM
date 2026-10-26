@@ -38,7 +38,7 @@ export function buildApplicationWhere(user: SessionUser, f: ApplicationFilters):
   }
   if (f.stage) and.push({ stageId: f.stage });
   if (f.university) and.push({ universityId: f.university });
-  if (f.center && user.role === "SUPER_ADMIN") and.push({ lead: { centerId: f.center } });
+  if (f.center && user.role === "ADMIN") and.push({ lead: { centerId: f.center } });
   return { AND: and };
 }
 
@@ -129,7 +129,6 @@ export async function createApplication(user: SessionUser, input: ApplicationInp
         leadId: lead.id,
         userId: user.id,
         type: "SYSTEM",
-        internal: false,
         notes: `Application started: ${university.name} — ${course.name} (${stage.name})`,
         meta: { applicationId: created.id },
       },
@@ -175,7 +174,6 @@ export async function updateApplication(user: SessionUser, input: ApplicationUpd
           leadId: before.leadId,
           userId: user.id,
           type: "SYSTEM",
-          internal: false,
           notes: `Application (${before.university.name}): ${before.stage.name} → ${stage.name}`,
           meta: { applicationId: before.id, from: before.stageId, to: stage.id },
         },

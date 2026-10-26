@@ -44,7 +44,7 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   });
   if (!u || !u.isActive) return null;
   // Users of a deactivated center lose access (Super Admin has no center)
-  if (u.role !== "SUPER_ADMIN" && u.center && !u.center.isActive) return null;
+  if (u.role !== "ADMIN" && u.center && !u.center.isActive) return null;
   return {
     id: u.id,
     name: u.name,

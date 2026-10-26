@@ -44,11 +44,10 @@ export function buildLeadWhere(user: SessionUser, f: LeadFilters): Prisma.LeadWh
     }
     and.push({ OR: or });
   }
-  if (f.center && user.role === "SUPER_ADMIN") and.push({ centerId: f.center });
-  if (f.counselor && user.role !== "COUNSELOR" && user.role !== "PARTNER") {
+  if (f.center && user.role === "ADMIN") and.push({ centerId: f.center });
+  if (f.counselor && user.role !== "COUNSELLOR") {
     and.push(f.counselor === "none" ? { counselorId: null } : { counselorId: f.counselor });
   }
-  if (f.partner && user.role !== "PARTNER") and.push({ partnerId: f.partner });
   if (f.stage.length) and.push({ stageId: { in: f.stage } });
   const prios = f.priority.filter((p): p is (typeof VALID_PRIORITIES)[number] =>
     (VALID_PRIORITIES as readonly string[]).includes(p),
@@ -90,7 +89,6 @@ export function buildLeadWhere(user: SessionUser, f: LeadFilters): Prisma.LeadWh
 export const leadListInclude = {
   center: { select: { id: true, name: true, code: true } },
   counselor: { select: { id: true, name: true } },
-  partner: { select: { id: true, name: true, organizationName: true } },
   stage: { select: { id: true, name: true, color: true, category: true } },
   course: { select: { id: true, name: true } },
   specialization: { select: { id: true, name: true } },
@@ -147,24 +145,12 @@ export async function getLeadForUser(user: SessionUser, id: string) {
 /** Dropdown data for forms and filters, limited to what the user may pick. */
 export async function getLeadFormOptions(user: SessionUser) {
   const centerWhere: Prisma.CenterWhereInput =
-    user.role === "SUPER_ADMIN" ? { isActive: true } : { id: user.centerId ?? "__none__" };
-  const partnerWhere: Prisma.UserWhereInput =
-    user.role === "SUPER_ADMIN"
-      ? { role: "PARTNER", isActive: true }
-      : user.role === "CENTER_ADMIN"
-        ? { role: "PARTNER", isActive: true, centerId: user.centerId }
-        : { id: "__none__" };
-
-  const [centers, counselors, partners, stages, courses, universities, sessions, lostReasons] = await Promise.all([
+    user.role === "ADMIN" ? { isActive: true } : { id: user.centerId ?? "__none__" };
+  const [centers, counselors, stages, courses, universities, sessions, lostReasons] = await Promise.all([
     db.center.findMany({ where: centerWhere, select: { id: true, name: true, code: true }, orderBy: { name: "asc" } }),
     db.user.findMany({
       where: counselorScope(user),
       select: { id: true, name: true, centerId: true },
-      orderBy: { name: "asc" },
-    }),
-    db.user.findMany({
-      where: partnerWhere,
-      select: { id: true, name: true, organizationName: true },
       orderBy: { name: "asc" },
     }),
     db.leadStage.findMany({ where: { isActive: true }, orderBy: { order: "asc" } }),
@@ -177,7 +163,7 @@ export async function getLeadFormOptions(user: SessionUser) {
     db.admissionSession.findMany({ where: { isActive: true }, select: { id: true, name: true }, orderBy: { startDate: "asc" } }),
     db.lostReason.findMany({ where: { isActive: true }, select: { label: true }, orderBy: { label: "asc" } }),
   ]);
-  return { centers, counselors, partners, stages, courses, universities, sessions, lostReasons };
+  return { centers, counselors, stages, courses, universities, sessions, lostReasons };
 }
 export type LeadFormOptions = Awaited<ReturnType<typeof getLeadFormOptions>>;
 
@@ -208,16 +194,16 @@ export async function findDuplicate(
   return tx.lead.findFirst({
     where: { deletedAt: null, OR: or, ...(excludeId ? { id: { not: excludeId } } : {}) },
     orderBy: { createdAt: "asc" },
-    select: { id: true, leadCode: true, centerId: true, counselorId: true, partnerId: true, duplicateOfId: true },
+    select: { id: true, leadCode: true, centerId: true, counselorId: true, duplicateOfId: true },
   });
 }
 
 async function validateCounselor(tx: Tx, counselorId: string, centerId: string) {
   const c = await tx.user.findFirst({
-    where: { id: counselorId, role: "COUNSELOR", isActive: true, centerId },
+    where: { id: counselorId, role: "COUNSELLOR", isActive: true, centerId },
     select: { id: true },
   });
-  if (!c) throw new DomainError("Selected counselor is not active in this lead's center.", { counselorId: ["Invalid counselor for this center"] });
+  if (!c) throw new DomainError("Selected counsellor is not active in this lead's center.", { counselorId: ["Invalid counsellor for this center"] });
 }
 
 async function validateCenter(tx: Tx, centerId: string) {
@@ -234,13 +220,6 @@ async function validateMasters(tx: Tx, input: Pick<LeadInput, "courseId" | "spec
       });
     }
   }
-}
-
-async function defaultCenterForPartner(tx: Tx, user: SessionUser): Promise<string> {
-  if (user.centerId) return user.centerId;
-  const c = await tx.center.findFirst({ where: { isActive: true }, orderBy: { createdAt: "asc" }, select: { id: true } });
-  if (!c) throw new DomainError("No active center is configured.");
-  return c.id;
 }
 
 export async function syncNextFollowUp(tx: Tx, leadId: string) {
@@ -269,46 +248,34 @@ export async function createLead(user: SessionUser, input: LeadInput, opts: { vi
     // ── resolve ownership per role
     let centerId: string;
     let counselorId: string | null = null;
-    let partnerId: string | null = null;
-    let source = input.source;
+    const source = input.source;
 
     switch (user.role) {
-      case "SUPER_ADMIN":
+      case "ADMIN":
         if (!input.centerId) throw new DomainError("Select a center.", { centerId: ["Center is required"] });
         centerId = input.centerId;
         await validateCenter(tx, centerId);
         counselorId = input.counselorId ?? null;
-        partnerId = input.partnerId ?? null;
         break;
-      case "CENTER_ADMIN":
+      case "CENTER":
         if (!user.centerId) throw new ForbiddenError("Your account is not linked to a center.");
         centerId = user.centerId;
         counselorId = input.counselorId ?? null;
-        partnerId = input.partnerId ?? null;
         break;
-      case "COUNSELOR":
+      case "COUNSELLOR":
         if (!user.centerId) throw new ForbiddenError("Your account is not linked to a center.");
         centerId = user.centerId;
         counselorId = user.id;
         break;
-      case "PARTNER":
-        centerId = await defaultCenterForPartner(tx, user);
-        partnerId = user.id;
-        source = "BUSINESS_PARTNER";
-        break;
       default:
         throw new ForbiddenError();
     }
-    if (counselorId && user.role !== "COUNSELOR") await validateCounselor(tx, counselorId, centerId);
-    if (partnerId && user.role !== "PARTNER") {
-      const p = await tx.user.findFirst({ where: { id: partnerId, role: "PARTNER", isActive: true }, select: { id: true } });
-      if (!p) throw new DomainError("Invalid business partner.", { partnerId: ["Invalid partner"] });
-    }
+    if (counselorId && user.role !== "COUNSELLOR") await validateCounselor(tx, counselorId, centerId);
     await validateMasters(tx, input);
 
     // ── stage
     let stageId = input.stageId;
-    if (!stageId || user.role === "PARTNER") {
+    if (!stageId) {
       const def = await tx.leadStage.findFirst({ where: { isDefault: true }, select: { id: true } });
       if (!def) throw new DomainError("No default lead stage configured.");
       stageId = def.id;
@@ -326,7 +293,7 @@ export async function createLead(user: SessionUser, input: LeadInput, opts: { vi
     const dup = await findDuplicate(tx, { mobileNorm, whatsappNorm, emailNorm });
     const original = dup ? (dup.duplicateOfId ? { id: dup.duplicateOfId } : dup) : null;
 
-    const nextFollowUpAt = user.role === "PARTNER" ? null : fromDateTimeLocalIST(input.nextFollowUpAt);
+    const nextFollowUpAt = fromDateTimeLocalIST(input.nextFollowUpAt);
     const leadCode = await nextLeadCode(tx);
 
     const lead = await tx.lead.create({
@@ -346,7 +313,7 @@ export async function createLead(user: SessionUser, input: LeadInput, opts: { vi
         courseId: input.courseId ?? null,
         specializationId: input.specializationId ?? null,
         universityId: input.universityId ?? null,
-        sessionId: user.role === "PARTNER" ? null : (input.sessionId ?? null),
+        sessionId: input.sessionId ?? null,
         studyMode: input.studyMode ?? null,
         source,
         campaignName: input.campaignName ?? null,
@@ -355,12 +322,11 @@ export async function createLead(user: SessionUser, input: LeadInput, opts: { vi
         utmCampaign: input.utmCampaign ?? null,
         centerId,
         counselorId,
-        partnerId,
         createdById: user.id,
         stageId: stage.id,
-        priority: user.role === "PARTNER" ? "WARM" : input.priority,
+        priority: input.priority,
         careerGoals: input.careerGoals ?? null,
-        counsellingNotes: user.role === "PARTNER" ? null : (input.counsellingNotes ?? null),
+        counsellingNotes: input.counsellingNotes ?? null,
         lostReason: stage.category === "LOST" ? (input.lostReason ?? null) : null,
         consentSource: input.consentSource ?? null,
         isDuplicate: !!original,
@@ -374,7 +340,6 @@ export async function createLead(user: SessionUser, input: LeadInput, opts: { vi
         userId: user.id,
         type: "SYSTEM",
         notes: opts.viaImport ? "Lead imported from CSV" : "Lead created",
-        internal: false,
         meta: original ? { duplicateOf: original.id } : undefined,
       },
     });
@@ -421,7 +386,6 @@ export async function updateLead(user: SessionUser, id: string, input: LeadInput
     // ── ownership changes
     let centerId = before.centerId;
     let counselorId = before.counselorId;
-    let partnerId = before.partnerId;
 
     if (can(user, "lead.transfer") && input.centerId && input.centerId !== before.centerId) {
       await validateCenter(tx, input.centerId);
@@ -433,22 +397,17 @@ export async function updateLead(user: SessionUser, id: string, input: LeadInput
       if (requested) await validateCounselor(tx, requested, centerId);
       if (requested !== before.counselorId) {
         counselorId = requested;
-        activities.push({ leadId: id, userId: user.id, type: "ASSIGNMENT", notes: requested ? "Counselor assigned" : "Counselor removed", meta: { from: before.counselorId, to: requested } });
+        activities.push({ leadId: id, userId: user.id, type: "ASSIGNMENT", notes: requested ? "Counsellor assigned" : "Counsellor removed", meta: { from: before.counselorId, to: requested } });
         if (requested) {
           await tx.followUp.updateMany({ where: { leadId: id, status: "PENDING" }, data: { assignedToId: requested } });
         }
-      }
-      partnerId = input.partnerId ?? null;
-      if (partnerId && partnerId !== before.partnerId) {
-        const p = await tx.user.findFirst({ where: { id: partnerId, role: "PARTNER" }, select: { id: true } });
-        if (!p) throw new DomainError("Invalid business partner.", { partnerId: ["Invalid partner"] });
       }
     } else if (centerId !== before.centerId) {
       counselorId = null;
     }
     // transfer without a valid counselor for the new center → unassign
     if (centerId !== before.centerId && counselorId) {
-      const ok = await tx.user.findFirst({ where: { id: counselorId, centerId, role: "COUNSELOR", isActive: true }, select: { id: true } });
+      const ok = await tx.user.findFirst({ where: { id: counselorId, centerId, role: "COUNSELLOR", isActive: true }, select: { id: true } });
       if (!ok) counselorId = null;
     }
 
@@ -467,7 +426,7 @@ export async function updateLead(user: SessionUser, id: string, input: LeadInput
       stageId = stage.id;
       lostReason = stage.category === "LOST" ? (input.lostReason ?? null) : null;
       closed = stage.category !== "OPEN";
-      activities.push({ leadId: id, userId: user.id, type: "STATUS_CHANGE", internal: false, notes: `${before.stage.name} → ${stage.name}`, meta: { from: before.stageId, to: stage.id } });
+      activities.push({ leadId: id, userId: user.id, type: "STATUS_CHANGE", notes: `${before.stage.name} → ${stage.name}`, meta: { from: before.stageId, to: stage.id } });
     } else if (before.stage.category === "LOST") {
       lostReason = input.lostReason ?? before.lostReason;
     }
@@ -519,7 +478,6 @@ export async function updateLead(user: SessionUser, id: string, input: LeadInput
         utmCampaign: input.utmCampaign ?? null,
         centerId,
         counselorId,
-        partnerId,
         stageId,
         priority: input.priority,
         careerGoals: input.careerGoals ?? null,
@@ -563,7 +521,6 @@ export async function changeStage(user: SessionUser, leadId: string, stageId: st
         leadId,
         userId: user.id,
         type: "STATUS_CHANGE",
-        internal: false,
         notes: `${lead.stage.name} → ${stage.name}${lostReason ? ` (${lostReason})` : ""}${note ? ` — ${note}` : ""}`,
         meta: { from: lead.stageId, to: stageId },
       },
@@ -581,7 +538,7 @@ export async function changeStage(user: SessionUser, leadId: string, stageId: st
 
 export async function logActivity(
   user: SessionUser,
-  input: { leadId: string; type: ActivityType; outcome?: string; notes?: string; shareWithPartner?: boolean },
+  input: { leadId: string; type: ActivityType; outcome?: string; notes?: string },
 ) {
   assertCan(user, "lead.update");
   await db.$transaction(async (tx) => {
@@ -593,7 +550,6 @@ export async function logActivity(
         type: input.type,
         outcome: input.outcome ?? null,
         notes: input.notes ?? null,
-        internal: !input.shareWithPartner,
       },
     });
     if (CONTACT_TYPES.includes(input.type)) {
@@ -623,7 +579,7 @@ export async function scheduleFollowUp(
       },
     });
     await tx.activity.create({
-      data: { leadId: lead.id, userId: user.id, type: "FOLLOW_UP", internal: false, notes: `Follow-up scheduled (${input.type.toLowerCase()})`, meta: { dueAt: due.toISOString() } },
+      data: { leadId: lead.id, userId: user.id, type: "FOLLOW_UP", notes: `Follow-up scheduled (${input.type.toLowerCase()})`, meta: { dueAt: due.toISOString() } },
     });
     await syncNextFollowUp(tx, lead.id);
   });
@@ -668,7 +624,7 @@ export async function cancelFollowUp(user: SessionUser, followUpId: string) {
 
 export async function runBulkAction(user: SessionUser, action: BulkAction): Promise<{ updated: number; skipped: number }> {
   assertCan(user, "lead.bulk");
-  if ((action.action === "transfer" || action.action === "delete") && user.role !== "SUPER_ADMIN") {
+  if ((action.action === "transfer" || action.action === "delete") && user.role !== "ADMIN") {
     throw new ForbiddenError();
   }
   const ids = Array.from(new Set(action.ids)).slice(0, 500);
@@ -683,7 +639,7 @@ export async function runBulkAction(user: SessionUser, action: BulkAction): Prom
       switch (action.action) {
         case "assign": {
           const c = await tx.user.findFirst({ where: { AND: [{ id: action.counselorId }, counselorScope(user)] }, select: { id: true, centerId: true, name: true } });
-          if (!c) throw new DomainError("Invalid counselor.");
+          if (!c) throw new DomainError("Invalid counsellor.");
           const eligible = leads.filter((l) => l.centerId === c.centerId && l.counselorId !== c.id).map((l) => l.id);
           if (!eligible.length) break;
           await tx.lead.updateMany({ where: { id: { in: eligible } }, data: { counselorId: c.id } });
@@ -695,7 +651,7 @@ export async function runBulkAction(user: SessionUser, action: BulkAction): Prom
         case "unassign": {
           const eligible = leads.filter((l) => l.counselorId).map((l) => l.id);
           await tx.lead.updateMany({ where: { id: { in: eligible } }, data: { counselorId: null } });
-          await tx.activity.createMany({ data: eligible.map((leadId) => ({ leadId, userId: user.id, type: "ASSIGNMENT" as const, notes: "Counselor removed (bulk)" })) });
+          await tx.activity.createMany({ data: eligible.map((leadId) => ({ leadId, userId: user.id, type: "ASSIGNMENT" as const, notes: "Counsellor removed (bulk)" })) });
           updated = eligible.length;
           break;
         }
@@ -716,7 +672,7 @@ export async function runBulkAction(user: SessionUser, action: BulkAction): Prom
             where: { id: { in: eligible } },
             data: { stageId: stage.id, lostReason: stage.category === "LOST" ? action.lostReason : null },
           });
-          await tx.activity.createMany({ data: eligible.map((leadId) => ({ leadId, userId: user.id, type: "STATUS_CHANGE" as const, internal: false, notes: `Stage set to ${stage.name} (bulk)` })) });
+          await tx.activity.createMany({ data: eligible.map((leadId) => ({ leadId, userId: user.id, type: "STATUS_CHANGE" as const, notes: `Stage set to ${stage.name} (bulk)` })) });
           if (stage.category !== "OPEN") {
             await tx.followUp.updateMany({ where: { leadId: { in: eligible }, status: "PENDING" }, data: { status: "CANCELLED" } });
             await tx.lead.updateMany({ where: { id: { in: eligible } }, data: { nextFollowUpAt: null } });

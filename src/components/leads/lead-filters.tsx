@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 type Props = {
   f: Filters;
   options: LeadFormOptions;
-  show: { center: boolean; counselor: boolean; partner: boolean; duplicates: boolean };
+  show: { center: boolean; counselor: boolean; duplicates: boolean };
 };
 
 function Sel({ name, value, children, label }: { name: string; value?: string; label: string; children: React.ReactNode }) {
@@ -31,7 +31,7 @@ const FU_CHIPS = [
 ] as const;
 
 export function LeadFilters({ f, options, show }: Props) {
-  const advancedCount = [f.mode, f.course, f.university, f.state, f.from, f.to, f.partner, f.dup].filter(Boolean).length;
+  const advancedCount = [f.mode, f.course, f.university, f.state, f.from, f.to, f.dup].filter(Boolean).length;
 
   const chipHref = (fu?: string) => {
     const p = new URLSearchParams();
@@ -100,7 +100,7 @@ export function LeadFilters({ f, options, show }: Props) {
               ))}
             </Sel>
           ) : show.counselor ? (
-            <Sel name="counselor" label="Counselor" value={f.counselor}>
+            <Sel name="counselor" label="Counsellor" value={f.counselor}>
               <option value="none">Unassigned</option>
               {options.counselors.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -117,20 +117,11 @@ export function LeadFilters({ f, options, show }: Props) {
           </summary>
           <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6">
             {show.center && show.counselor && (
-              <Sel name="counselor" label="Counselor" value={f.counselor}>
+              <Sel name="counselor" label="Counsellor" value={f.counselor}>
                 <option value="none">Unassigned</option>
                 {options.counselors.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
-                  </option>
-                ))}
-              </Sel>
-            )}
-            {show.partner && (
-              <Sel name="partner" label="Business partner" value={f.partner}>
-                {options.partners.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.organizationName ?? p.name}
                   </option>
                 ))}
               </Sel>

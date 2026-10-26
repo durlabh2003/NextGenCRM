@@ -24,15 +24,15 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   const user = await requireUser();
   const f = parseLeadFilters(await searchParams);
   const [{ rows, total, pages }, options] = await Promise.all([listLeads(user, f), getLeadFormOptions(user)]);
-  const isPartner = user.role === "PARTNER";
+  const filtered = toQuery(f, { page: undefined, size: undefined, sort: undefined, dir: undefined }) !== "";
   const from = total === 0 ? 0 : (f.page - 1) * f.size + 1;
   const to = Math.min(f.page * f.size, total);
 
   return (
     <div>
       <PageHeader
-        title={isPartner ? "My referrals" : f.dup ? "Duplicate leads" : "Leads"}
-        subtitle={`${total.toLocaleString("en-IN")} ${total === 1 ? "lead" : "leads"}${user.role === "CENTER_ADMIN" ? ` in ${user.centerName}` : user.role === "COUNSELOR" ? " assigned to you" : ""}`}
+        title={f.dup ? "Duplicate leads" : "Leads"}
+        subtitle={`${total.toLocaleString("en-IN")} ${total === 1 ? "lead" : "leads"}${user.role === "CENTER" ? ` in ${user.centerName}` : user.role === "COUNSELLOR" ? " assigned to you" : ""}`}
         actions={
           <>
             {can(user, "lead.export") && (
@@ -45,7 +45,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                 Import
               </LinkButton>
             )}
-            {can(user, "lead.create") && <LinkButton href="/leads/new">{isPartner ? "+ Refer a student" : "+ New lead"}</LinkButton>}
+            {can(user, "lead.create") && <LinkButton href="/leads/new">+ New lead</LinkButton>}
           </>
         }
       />
@@ -54,20 +54,42 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
         f={f}
         options={options}
         show={{
-          center: user.role === "SUPER_ADMIN",
-          counselor: user.role === "SUPER_ADMIN" || user.role === "CENTER_ADMIN",
-          partner: user.role === "SUPER_ADMIN" || user.role === "CENTER_ADMIN",
-          duplicates: !isPartner,
+          center: user.role === "ADMIN",
+          counselor: user.role === "ADMIN" || user.role === "CENTER",
+          duplicates: true,
         }}
       />
 
       {rows.length === 0 ? (
         <div className="rounded-xl border border-slate-200 bg-white">
-          <EmptyState title="No leads match these filters">
-            <Link href="/leads" className="text-brand-700 hover:underline">
-              Clear filters
-            </Link>
-          </EmptyState>
+          {filtered ? (
+            <EmptyState title="No leads match these filters">
+              <Link href="/leads" className="text-brand-700 hover:underline">
+                Clear filters
+              </Link>
+            </EmptyState>
+          ) : (
+            <EmptyState title="No leads yet">
+              {can(user, "lead.create") ? (
+                <span>
+                  <Link href="/leads/new" className="text-brand-700 hover:underline">
+                    Add your first lead
+                  </Link>
+                  {can(user, "lead.import") && (
+                    <>
+                      {" "}or{" "}
+                      <Link href="/leads/import" className="text-brand-700 hover:underline">
+                        import a CSV
+                      </Link>
+                    </>
+                  )}
+                  .
+                </span>
+              ) : (
+                "Leads assigned to you will appear here."
+              )}
+            </EmptyState>
+          )}
         </div>
       ) : (
         <LeadTable
@@ -78,9 +100,8 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
             transfer: can(user, "lead.transfer"),
             delete: can(user, "lead.delete"),
             export: can(user, "lead.export"),
-            showCenter: user.role === "SUPER_ADMIN",
-            showCounselor: user.role === "SUPER_ADMIN" || user.role === "CENTER_ADMIN",
-            isPartner,
+            showCenter: user.role === "ADMIN",
+            showCounselor: user.role === "ADMIN" || user.role === "CENTER",
           }}
         />
       )}

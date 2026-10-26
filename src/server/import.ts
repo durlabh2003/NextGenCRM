@@ -58,7 +58,7 @@ export async function importLeadsCsv(user: SessionUser, csvText: string, default
     db.course.findMany({ include: { specializations: true } }),
     db.university.findMany(),
     db.admissionSession.findMany(),
-    user.role === "SUPER_ADMIN" ? db.center.findMany({ where: { isActive: true } }) : Promise.resolve([]),
+    user.role === "ADMIN" ? db.center.findMany({ where: { isActive: true } }) : Promise.resolve([]),
     db.user.findMany({ where: counselorScope(user), select: { id: true, email: true, name: true, centerId: true } }),
   ]);
   const courseBy = new Map(courses.map((c) => [norm(c.name), c]));
@@ -103,9 +103,9 @@ export async function importLeadsCsv(user: SessionUser, csvText: string, default
       const universityId = v("university") ? uniBy.get(norm(v("university")!)) : undefined;
       if (v("university") && !universityId) throw new DomainError(`Unknown university "${v("university")}"`);
       const centerId = v("center") ? centerBy.get(norm(v("center")!)) : defaults.centerId;
-      if (v("center") && !centerId && user.role === "SUPER_ADMIN") throw new DomainError(`Unknown center "${v("center")}"`);
+      if (v("center") && !centerId && user.role === "ADMIN") throw new DomainError(`Unknown center "${v("center")}"`);
       const counselor = v("counselor") ? (counselorBy.get(v("counselor")!.toLowerCase()) ?? counselorBy.get(norm(v("counselor")!))) : undefined;
-      if (v("counselor") && !counselor) throw new DomainError(`Unknown counselor "${v("counselor")}"`);
+      if (v("counselor") && !counselor) throw new DomainError(`Unknown counsellor "${v("counselor")}"`);
 
       const candidate = {
         fullName: v("fullName"),

@@ -17,14 +17,10 @@ export default async function EditLeadPage({ params }: { params: Promise<{ id: s
   if (!lead) notFound();
   const options = await getLeadFormOptions(user);
 
-  // a counselor/center admin always sees their own center; super admin needs the lead's center even if inactive
+  // a counsellor/center admin always sees their own center; super admin needs the lead's center even if inactive
   if (!options.centers.some((c) => c.id === lead.centerId)) {
     const c = await db.center.findUnique({ where: { id: lead.centerId }, select: { id: true, name: true, code: true } });
     if (c) options.centers.push(c);
-  }
-  if (lead.partnerId && !options.partners.some((p) => p.id === lead.partnerId)) {
-    const p = await db.user.findUnique({ where: { id: lead.partnerId }, select: { id: true, name: true, organizationName: true } });
-    if (p) options.partners.push(p);
   }
 
   return (
@@ -38,10 +34,8 @@ export default async function EditLeadPage({ params }: { params: Promise<{ id: s
         cancelHref={`/leads/${lead.id}`}
         fixedCenterId={lead.centerId}
         perms={{
-          isPartner: false,
           chooseCenter: can(user, "lead.transfer"),
           assign: can(user, "lead.assign"),
-          setPartner: can(user, "lead.assign"),
         }}
       />
     </div>

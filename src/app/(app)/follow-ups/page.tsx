@@ -16,7 +16,7 @@ export default async function FollowUpsPage({ searchParams }: { searchParams: Pr
   const user = await requireUser();
   if (!can(user, "followup.manage")) notFound();
   const { who } = await searchParams;
-  const isAdmin = user.role === "SUPER_ADMIN" || user.role === "CENTER_ADMIN";
+  const isAdmin = user.role === "ADMIN" || user.role === "CENTER";
   const mineOnly = !isAdmin || who === "me";
 
   const today = istDayBounds();
@@ -58,7 +58,7 @@ export default async function FollowUpsPage({ searchParams }: { searchParams: Pr
     <div>
       <PageHeader
         title="Follow-ups"
-        subtitle={mineOnly ? "Your pending follow-ups" : user.role === "CENTER_ADMIN" ? `All counselors in ${user.centerName}` : "All centers"}
+        subtitle={mineOnly ? "Your pending follow-ups" : user.role === "CENTER" ? `All counsellors in ${user.centerName}` : "All centers"}
         actions={
           isAdmin && (
             <div className="flex rounded-lg border border-slate-300 bg-white p-0.5 text-sm">

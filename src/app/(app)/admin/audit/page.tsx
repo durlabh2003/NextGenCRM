@@ -11,7 +11,7 @@ export const metadata = { title: "Audit log" };
 
 export default async function AuditPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const user = await requireUser();
-  if (!can(user, "audit.view") || (user.role !== "SUPER_ADMIN" && user.role !== "CENTER_ADMIN")) notFound();
+  if (!can(user, "audit.view") || (user.role !== "ADMIN" && user.role !== "CENTER")) notFound();
   const sp = await searchParams;
   const f = {
     action: sp.action?.trim().slice(0, 60) || undefined,
@@ -53,7 +53,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
           <Link href="/admin/audit" className="text-xs text-slate-500 hover:text-slate-900">
             Reset
           </Link>
-          <span className="ml-auto text-xs text-slate-500">{total.toLocaleString("en-IN")} entries{user.role === "CENTER_ADMIN" ? ` · ${user.centerName}` : ""}</span>
+          <span className="ml-auto text-xs text-slate-500">{total.toLocaleString("en-IN")} entries{user.role === "CENTER" ? ` · ${user.centerName}` : ""}</span>
         </form>
       </Card>
 

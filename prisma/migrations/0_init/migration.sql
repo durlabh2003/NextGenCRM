@@ -1,7 +1,8 @@
 -- NextGen Education Services CRM — initial schema (matches prisma/schema.prisma)
+-- Roles: ADMIN, CENTER, COUNSELLOR
 
 -- CreateEnum
-CREATE TYPE "Role" AS ENUM ('SUPER_ADMIN', 'CENTER_ADMIN', 'COUNSELOR', 'PARTNER');
+CREATE TYPE "Role" AS ENUM ('ADMIN', 'CENTER', 'COUNSELLOR');
 
 -- CreateEnum
 CREATE TYPE "LeadSource" AS ENUM ('META_ADS', 'FACEBOOK', 'INSTAGRAM', 'WEBSITE', 'WHATSAPP', 'GOOGLE', 'ORGANIC', 'STUDENT_REFERRAL', 'BUSINESS_PARTNER', 'CALLING', 'WALK_IN', 'OTHER');
@@ -56,7 +57,6 @@ CREATE TABLE "User" (
     "isActive" BOOLEAN NOT NULL DEFAULT true,
     "canCreateLeads" BOOLEAN NOT NULL DEFAULT true,
     "canUploadDocuments" BOOLEAN NOT NULL DEFAULT false,
-    "organizationName" TEXT,
     "lastLoginAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
@@ -182,7 +182,6 @@ CREATE TABLE "Lead" (
     "utmCampaign" TEXT,
     "centerId" TEXT NOT NULL,
     "counselorId" TEXT,
-    "partnerId" TEXT,
     "createdById" TEXT NOT NULL,
     "stageId" TEXT NOT NULL,
     "priority" "Priority" NOT NULL DEFAULT 'WARM',
@@ -209,7 +208,6 @@ CREATE TABLE "Activity" (
     "type" "ActivityType" NOT NULL,
     "outcome" TEXT,
     "notes" TEXT,
-    "internal" BOOLEAN NOT NULL DEFAULT true,
     "meta" JSONB,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
@@ -350,9 +348,6 @@ CREATE INDEX "Lead_centerId_deletedAt_idx" ON "Lead"("centerId", "deletedAt");
 CREATE INDEX "Lead_counselorId_idx" ON "Lead"("counselorId");
 
 -- CreateIndex
-CREATE INDEX "Lead_partnerId_idx" ON "Lead"("partnerId");
-
--- CreateIndex
 CREATE INDEX "Lead_stageId_idx" ON "Lead"("stageId");
 
 -- CreateIndex
@@ -440,9 +435,6 @@ ALTER TABLE "Lead" ADD CONSTRAINT "Lead_centerId_fkey" FOREIGN KEY ("centerId") 
 ALTER TABLE "Lead" ADD CONSTRAINT "Lead_counselorId_fkey" FOREIGN KEY ("counselorId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "Lead" ADD CONSTRAINT "Lead_partnerId_fkey" FOREIGN KEY ("partnerId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
--- AddForeignKey
 ALTER TABLE "Lead" ADD CONSTRAINT "Lead_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -498,3 +490,16 @@ ALTER TABLE "Target" ADD CONSTRAINT "Target_centerId_fkey" FOREIGN KEY ("centerI
 
 -- AddForeignKey
 ALTER TABLE "AuditLog" ADD CONSTRAINT "AuditLog_actorId_fkey" FOREIGN KEY ("actorId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- Security (Supabase): the CRM connects to Postgres directly as the table owner, which RLS does not affect.
+-- Enabling RLS with no policies + revoking grants means Supabase's public REST/GraphQL API keys can read or write nothing.
+DO $$
+DECLARE t text;
+BEGIN
+  FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+      EXECUTE format('REVOKE ALL ON TABLE public.%I FROM anon, authenticated', t);
+    END IF;
+  END LOOP;
+END $$;
