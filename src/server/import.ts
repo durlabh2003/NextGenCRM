@@ -38,7 +38,13 @@ const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 export type ImportRowResult = { row: number; status: "created" | "duplicate" | "failed"; leadCode?: string; message?: string };
 export type ImportSummary = { total: number; created: number; duplicates: number; failed: number; rows: ImportRowResult[] };
 
-export async function importLeadsCsv(user: SessionUser, csvText: string, defaults: { centerId?: string; counselorId?: string; source?: string }): Promise<ImportSummary> {
+/** `rowOffset`: rows already sent in earlier batches of the same file, so row numbers match the original file. */
+export async function importLeadsCsv(
+  user: SessionUser,
+  csvText: string,
+  defaults: { centerId?: string; counselorId?: string; source?: string },
+  rowOffset = 0,
+): Promise<ImportSummary> {
   assertCan(user, "lead.import");
 
   const parsed = Papa.parse<Record<string, string>>(csvText.replace(/^﻿/, ""), {
@@ -94,7 +100,7 @@ export async function importLeadsCsv(user: SessionUser, csvText: string, default
   const summary: ImportSummary = { total: data.length, created: 0, duplicates: 0, failed: 0, rows: [] };
 
   for (const [i, raw] of data.entries()) {
-    const rowNo = i + 2; // header is row 1
+    const rowNo = rowOffset + i + 2; // header is row 1
     try {
       const v = (k: string) => raw[k]?.trim() || undefined;
       const course = v("course") ? courseBy.get(norm(v("course")!)) : undefined;
@@ -145,6 +151,6 @@ export async function importLeadsCsv(user: SessionUser, csvText: string, default
     }
   }
 
-  await audit({ actor: user, action: "lead.import", entity: "Lead", after: { total: summary.total, created: summary.created, duplicates: summary.duplicates, failed: summary.failed } });
+  await audit({ actor: user, action: "lead.import", entity: "Lead", after: { firstRow: rowOffset + 2, total: summary.total, created: summary.created, duplicates: summary.duplicates, failed: summary.failed } });
   return summary;
 }

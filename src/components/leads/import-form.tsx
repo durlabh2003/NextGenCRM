@@ -1,11 +1,17 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useState } from "react";
+import Papa from "papaparse";
 import { importLeadsAction, type ImportState } from "@/app/(app)/leads/actions";
+import type { ImportSummary } from "@/server/import";
 import { LEAD_SOURCES } from "@/lib/constants";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
+
+/** Rows per request: each batch finishes in a few seconds, well inside Vercel's time limit. */
+const BATCH_SIZE = 100;
+const MAX_ROWS = 2000;
 
 const TEMPLATE_HEADERS = [
   "Name", "Mobile", "WhatsApp", "Email", "City", "State", "Qualification", "Passing Year", "Course", "Specialization",
@@ -27,7 +33,61 @@ export function ImportForm({
   centers: { id: string; name: string; code: string }[];
   counselors: { id: string; name: string; centerId: string | null }[];
 }) {
-  const [state, action, pending] = useActionState(importLeadsAction, { ok: false } as ImportState);
+  const [state, setState] = useState<ImportState>({ ok: false });
+  const [pending, setPending] = useState(false);
+  const [progress, setProgress] = useState("");
+
+  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const file = form.get("file");
+    if (!(file instanceof File) || file.size === 0) return setState({ ok: false, error: "Choose a CSV file." });
+    if (!/\.csv$/i.test(file.name)) return setState({ ok: false, error: "Only .csv files are supported." });
+    if (file.size > 5 * 1024 * 1024) return setState({ ok: false, error: "File is larger than 5 MB." });
+
+    const parsed = Papa.parse<string[]>((await file.text()).replace(/^\uFEFF/, ""), { skipEmptyLines: "greedy" });
+    const [header, ...body] = parsed.data;
+    if (!header || body.length === 0) return setState({ ok: false, error: "The file has no data rows." });
+    if (body.length > MAX_ROWS) return setState({ ok: false, error: `Maximum ${MAX_ROWS} rows per import. Split the file and try again.` });
+
+    setPending(true);
+    setState({ ok: false });
+    const total: ImportSummary = { total: body.length, created: 0, duplicates: 0, failed: 0, rows: [] };
+    const finish = (error?: string) => {
+      const done = `${total.created} created (${total.duplicates} flagged duplicate), ${total.failed} failed`;
+      setState({ ok: !error, error, message: error ? `Stopped early: ${done}.` : `Import finished: ${done}.`, summary: total });
+      setPending(false);
+      setProgress("");
+    };
+
+    for (let start = 0; start < body.length; start += BATCH_SIZE) {
+      const batch = body.slice(start, start + BATCH_SIZE);
+      const end = start + batch.length;
+      setProgress(`Importing rows ${start + 1}–${end} of ${body.length}…`);
+      const fd = new FormData();
+      fd.set("file", new File([Papa.unparse([header, ...batch])], file.name, { type: "text/csv" }));
+      for (const k of ["centerId", "counselorId", "source"]) {
+        const v = form.get(k);
+        if (typeof v === "string" && v) fd.set(k, v);
+      }
+      fd.set("rowOffset", String(start));
+      let res: ImportState;
+      try {
+        res = await importLeadsAction({ ok: false }, fd);
+      } catch {
+        return finish(
+          `The server did not finish rows ${start + 1}–${end}. Rows before that were imported; some rows of this batch may have been too. ` +
+            `Remove the first ${start} rows from the file and import the rest: anything already imported will be flagged as a duplicate.`,
+        );
+      }
+      if (!res.summary) return finish(`${res.error ?? "Import failed"} (rows ${start + 1}–${end}). Rows before ${start + 1} were imported.`);
+      total.created += res.summary.created;
+      total.duplicates += res.summary.duplicates;
+      total.failed += res.summary.failed;
+      total.rows.push(...res.summary.rows);
+    }
+    finish();
+  }
   const [centerId, setCenterId] = useState(centers.length === 1 ? centers[0]!.id : "");
   const templateHref = `data:text/csv;charset=utf-8,${encodeURIComponent(TEMPLATE_HEADERS.join(",") + "\n" + TEMPLATE_ROW.map((v) => `"${v}"`).join(",") + "\n")}`;
 
@@ -53,7 +113,7 @@ export function ImportForm({
 
       <Card>
         <CardHeader title="2. Upload" />
-        <form action={action} className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2">
+        <form onSubmit={onSubmit} className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2">
           <label className="block sm:col-span-2">
             <span className="label">CSV file</span>
             <input type="file" name="file" accept=".csv,text/csv" required className="field file:mr-3 file:rounded-md file:border-0 file:bg-brand-50 file:px-3 file:py-1 file:text-brand-700" />
@@ -95,7 +155,7 @@ export function ImportForm({
             </select>
           </label>
           <div className="flex items-center justify-end gap-3 sm:col-span-2">
-            {pending && <span className="text-sm text-slate-500">Importing… this can take a minute for large files.</span>}
+            {pending && <span className="text-sm text-slate-500">{progress}</span>}
             <Button type="submit" disabled={pending}>
               {pending ? "Importing…" : "Import leads"}
             </Button>

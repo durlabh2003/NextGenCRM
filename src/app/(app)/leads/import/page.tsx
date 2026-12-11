@@ -6,6 +6,8 @@ import { PageHeader } from "@/components/ui/card";
 import { ImportForm } from "@/components/leads/import-form";
 
 export const metadata = { title: "Import leads" };
+// The form sends 100 rows per request; this is headroom for slow databases (60s is allowed on every Vercel plan)
+export const maxDuration = 60;
 
 export default async function ImportPage() {
   const user = await requireUser();
