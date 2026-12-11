@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, verifySessionToken } from "@/lib/session-token";
 
-const PUBLIC_PATHS = ["/login"];
+// /api/health is public so a deployment can be checked without signing in (it reveals no data or secrets)
+const PUBLIC_PATHS = ["/login", "/api/health"];
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
