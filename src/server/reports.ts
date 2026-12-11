@@ -154,7 +154,7 @@ export async function buildReports(user: SessionUser, p: ReportParams, only?: st
         { key: "counselor", label: "Counsellor" },
         ...(isSuper ? [{ key: "center", label: "Center" }] : []),
         { key: "leads", label: "Leads", numeric: true },
-        { key: "contacted", label: "Contacted", numeric: true },
+        { key: "contacted", label: "Contacted %", numeric: true },
         { key: "admissions", label: "Admissions", numeric: true },
         { key: "conversion", label: "Conversion", numeric: true },
         { key: "fuDue", label: "Follow-ups", numeric: true },

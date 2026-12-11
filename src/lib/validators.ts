@@ -245,6 +245,8 @@ export const targetsInputSchema = z.object({
 export function firstIssue(err: z.ZodError): string {
   const i = err.issues[0];
   if (!i) return "Invalid input.";
-  const field = i.path.join(".");
-  return field ? `${field}: ${i.message}` : i.message;
+  const key = String(i.path[i.path.length - 1] ?? "");
+  // "passingYear" → "Passing year", "centerId" → "Center"
+  const field = key.replace(/Id$/, "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+  return field && !/^\d+$/.test(field) ? `${field[0].toUpperCase()}${field.slice(1)}: ${i.message}` : i.message;
 }

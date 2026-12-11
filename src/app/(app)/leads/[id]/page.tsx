@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { can } from "@/lib/rbac";
+import { can, leadScope } from "@/lib/rbac";
 import { db } from "@/lib/db";
 import { getLeadForUser } from "@/server/leads";
 import { ACTIVITY_LABEL, FOLLOW_UP_TYPES, LEAD_SOURCES, STUDY_MODES, label } from "@/lib/constants";
@@ -16,7 +16,9 @@ import { cancelFollowUpAction } from "../actions";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  return { title: `Lead ${id.slice(-6)}` };
+  const user = await requireUser();
+  const lead = await db.lead.findFirst({ where: { AND: [{ id }, leadScope(user)] }, select: { leadCode: true, fullName: true } });
+  return { title: lead ? `${lead.fullName} (${lead.leadCode})` : "Lead" };
 }
 
 function Row({ k, v }: { k: string; v: React.ReactNode }) {

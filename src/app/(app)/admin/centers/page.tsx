@@ -67,7 +67,7 @@ export default async function CentersPage() {
   return (
     <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
       <Card className="xl:col-span-2">
-        <CardHeader title="Centers" subtitle={`${centers.length} centers`} />
+        <CardHeader title="Centers" subtitle={`${centers.length} center${centers.length === 1 ? "" : "s"}`} />
         <ul className="divide-y divide-slate-100">
           {centers.map((c) => (
             <li key={c.id} className="px-4 py-3">

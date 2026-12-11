@@ -1,4 +1,3 @@
-import Papa from "papaparse";
 import { NextResponse, type NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { can, leadScope } from "@/lib/rbac";
@@ -8,8 +7,14 @@ import { parseLeadFilters } from "@/lib/validators";
 import { buildLeadWhere, leadListInclude } from "@/server/leads";
 import { LEAD_SOURCES, STUDY_MODES, label } from "@/lib/constants";
 import { formatDateTime } from "@/lib/utils";
+import { istDateStamp, toCsv } from "@/lib/csv";
 
 const MAX_EXPORT = 50_000;
+const EXPORT_COLUMNS = [
+  "Lead ID", "Name", "Mobile", "WhatsApp", "Email", "City", "State", "Qualification", "Passing Year", "Course", "Specialization",
+  "University", "Session", "Study Mode", "Source", "Campaign", "UTM Source", "UTM Medium", "UTM Campaign", "Center", "Counsellor",
+  "Stage", "Priority", "Lost Reason", "Duplicate", "Last Contacted", "Next Follow-up", "Created At", "Career Goals",
+];
 
 export async function GET(req: NextRequest) {
   const user = await getCurrentUser();
@@ -27,7 +32,7 @@ export async function GET(req: NextRequest) {
     take: MAX_EXPORT,
   });
 
-  const rows = leads.map((l) => ({
+  const rows: Record<string, unknown>[] = leads.map((l) => ({
     "Lead ID": l.leadCode,
     Name: l.fullName,
     Mobile: l.mobile,
@@ -59,15 +64,11 @@ export async function GET(req: NextRequest) {
     "Career Goals": l.careerGoals ?? "",
   }));
 
-  // Neutralise spreadsheet formula injection (=, +, -, @ at cell start)
-  const safe = rows.map((r) =>
-    Object.fromEntries(Object.entries(r).map(([k, v]) => [k, typeof v === "string" && /^[=+\-@]/.test(v) && !/^\+\d/.test(v) ? `'${v}` : v])),
-  );
-  const csv = "﻿" + Papa.unparse(safe);
+  const csv = toCsv(EXPORT_COLUMNS, rows);
 
   await audit({ actor: user, action: "lead.export", entity: "Lead", after: { count: rows.length, filters: sp } });
 
-  const stamp = new Date().toISOString().slice(0, 10);
+  const stamp = istDateStamp();
   return new NextResponse(csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",

@@ -4,7 +4,7 @@ import type { SessionUser } from "@/lib/auth";
 import { assertCan, counselorScope } from "@/lib/rbac";
 import { audit } from "@/lib/audit";
 import { LEAD_SOURCES, PRIORITIES, STUDY_MODES } from "@/lib/constants";
-import { leadInputSchema } from "@/lib/validators";
+import { firstIssue, leadInputSchema } from "@/lib/validators";
 import { createLead, DomainError } from "./leads";
 
 export const MAX_IMPORT_ROWS = 2000;
@@ -134,10 +134,7 @@ export async function importLeadsCsv(user: SessionUser, csvText: string, default
         consentSource: "Imported",
       };
       const input = leadInputSchema.safeParse(candidate);
-      if (!input.success) {
-        const first = Object.entries(input.error.flatten().fieldErrors)[0];
-        throw new DomainError(first ? `${first[0]}: ${first[1]?.[0]}` : "Invalid row");
-      }
+      if (!input.success) throw new DomainError(firstIssue(input.error));
       const res = await createLead(user, input.data, { viaImport: true });
       if (res.isDuplicate) summary.duplicates++;
       summary.created++;

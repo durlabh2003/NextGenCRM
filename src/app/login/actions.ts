@@ -31,7 +31,14 @@ export async function loginAction(_prev: ActionState, formData: FormData): Promi
     return { ok: false, error: "Too many failed attempts. Try again in 10 minutes." };
   }
 
-  const user = await db.user.findUnique({ where: { email }, include: { center: { select: { isActive: true } } } });
+  let user;
+  try {
+    user = await db.user.findUnique({ where: { email }, include: { center: { select: { isActive: true } } } });
+  } catch (e) {
+    // e.g. the database is paused or unreachable — show a message instead of crashing the page
+    console.error("[login] database error", e);
+    return { ok: false, error: "Can't reach the database right now. Please try again in a few minutes." };
+  }
   const valid = user ? await bcrypt.compare(password, user.passwordHash) : await bcrypt.compare(password, DUMMY_HASH);
   if (!user || !valid) {
     const r = attempts.get(email) ?? { count: 0, until: 0 };
@@ -52,7 +59,8 @@ export async function loginAction(_prev: ActionState, formData: FormData): Promi
     entityId: user.id,
   });
 
-  const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard";
+  // Only same-site paths: browsers treat "//x" and "/\x" as another host
+  const safeNext = next && /^\/(?![/\\])/.test(next) ? next : "/dashboard";
   redirect(safeNext);
 }
 

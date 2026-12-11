@@ -239,6 +239,9 @@ async function getScopedLeadOrThrow(user: SessionUser, id: string, tx: Tx = db) 
 
 // ───────────────────────────── Create / update ─────────────────────────────
 
+/** A follow-up a few minutes in the past is fine (form filled slowly); older ones are almost always a typo. */
+const PAST_GRACE_MS = 15 * 60_000;
+
 export type CreateLeadResult = { lead: Lead; duplicateVisible: { id: string; leadCode: string } | null; isDuplicate: boolean };
 
 export async function createLead(user: SessionUser, input: LeadInput, opts: { viaImport?: boolean } = {}): Promise<CreateLeadResult> {
@@ -294,6 +297,9 @@ export async function createLead(user: SessionUser, input: LeadInput, opts: { vi
     const original = dup ? (dup.duplicateOfId ? { id: dup.duplicateOfId } : dup) : null;
 
     const nextFollowUpAt = fromDateTimeLocalIST(input.nextFollowUpAt);
+    if (nextFollowUpAt && nextFollowUpAt.getTime() < Date.now() - PAST_GRACE_MS) {
+      throw new DomainError("The first follow-up must be in the future.", { nextFollowUpAt: ["Must be in the future"] });
+    }
     const leadCode = await nextLeadCode(tx);
 
     const lead = await tx.lead.create({
@@ -565,6 +571,7 @@ export async function scheduleFollowUp(
   assertCan(user, "followup.manage");
   const due = fromDateTimeLocalIST(input.dueAt);
   if (!due) throw new DomainError("Invalid date/time.", { dueAt: ["Invalid date/time"] });
+  if (due.getTime() < Date.now() - PAST_GRACE_MS) throw new DomainError("Pick a time in the future.", { dueAt: ["Must be in the future"] });
   await db.$transaction(async (tx) => {
     const lead = await getScopedLeadOrThrow(user, input.leadId, tx);
     if (lead.stage.category !== "OPEN") throw new DomainError("This lead is closed. Reopen it before scheduling follow-ups.");

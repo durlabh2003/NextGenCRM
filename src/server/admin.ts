@@ -144,6 +144,29 @@ export async function saveMaster(user: SessionUser, kind: MasterKind, raw: Recor
   if (!parsed.success) throw new DomainError(firstIssue(parsed.error));
   const { id: rowId, ...data } = parsed.data as { id?: string } & Record<string, unknown>;
 
+  if (kind === "session") {
+    const { startDate, endDate } = data as { startDate: Date | null; endDate: Date | null };
+    if (startDate && endDate && endDate < startDate) throw new DomainError("End date must be on or after the start date.");
+  }
+
+  // The unique indexes are case-sensitive; also refuse "MBA" when "mba" exists so dropdowns don't show near-duplicates
+  const field = kind === "lostReason" ? "label" : "name";
+  const sameName = {
+    [field]: { equals: data[field] as string, mode: "insensitive" as const },
+    ...(rowId ? { id: { not: rowId } } : {}),
+    ...(kind === "specialization" ? { courseId: data.courseId as string } : {}),
+  };
+  const finders: Record<MasterKind, (a: { where: object }) => Promise<unknown>> = {
+    university: (a) => db.university.findFirst(a),
+    course: (a) => db.course.findFirst(a),
+    specialization: (a) => db.specialization.findFirst(a),
+    session: (a) => db.admissionSession.findFirst(a),
+    lostReason: (a) => db.lostReason.findFirst(a),
+    leadStage: (a) => db.leadStage.findFirst(a),
+    admissionStage: (a) => db.admissionStage.findFirst(a),
+  };
+  if (await finders[kind]({ where: sameName })) throw new DomainError(`"${String(data[field])}" already exists.`);
+
   try {
     let saved: { id: string };
     switch (kind) {
