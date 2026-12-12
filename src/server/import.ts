@@ -38,7 +38,7 @@ const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /** `notes`: what was left blank or adjusted on an imported row. */
 export type ImportRowResult = { row: number; status: "created" | "duplicate" | "failed"; leadCode?: string; message?: string; notes?: string[] };
-export type ImportSummary = { total: number; created: number; duplicates: number; withNotes: number; failed: number; rows: ImportRowResult[] };
+export type ImportSummary = { total: number; created: number; duplicates: number; withNotes: number; failed: number; rows: ImportRowResult[]; added: string[] };
 
 /** Optional lead fields: an invalid value is dropped (with a note) instead of rejecting the whole row. */
 const OPTIONAL_FIELDS: Record<string, string> = {
@@ -77,7 +77,7 @@ const clip = (s: string | undefined, max: number) => (s && s.length > max ? s.sl
 export async function importLeadsCsv(
   user: SessionUser,
   csvText: string,
-  defaults: { centerId?: string; counselorId?: string; source?: string },
+  defaults: { centerId?: string; counselorId?: string; source?: string; createMissing?: boolean },
   rowOffset = 0,
 ): Promise<ImportSummary> {
   assertCan(user, "lead.import");
@@ -114,6 +114,7 @@ export async function importLeadsCsv(
     centerBy.set(norm(c.code), c.id);
     centerBy.set(norm(c.name), c.id);
   });
+  const centerName = new Map(centers.map((c) => [c.id, c.name]));
   const counselorBy = new Map<string, { id: string; centerId: string | null; isActive: boolean }>();
   counselors.forEach((c) => {
     counselorBy.set(c.email.toLowerCase(), c);
@@ -135,11 +136,62 @@ export async function importLeadsCsv(
   const prioBy = new Map<string, string>(PRIORITIES.map((p) => [norm(p.label), p.value]));
   for (const [alias, value] of Object.entries(PRIORITY_ALIASES)) prioBy.set(alias, value);
 
-  const summary: ImportSummary = { total: data.length, created: 0, duplicates: 0, withNotes: 0, failed: 0, rows: [] };
+  const summary: ImportSummary = { total: data.length, created: 0, duplicates: 0, withNotes: 0, failed: 0, rows: [], added: [] };
+
+  // ── Admin option: anything the file names that isn't set up yet is added, so any file in the template's format imports
+  const autoAdd = user.role === "ADMIN" && defaults.createMissing === true;
+  const masterName = (x: string) => x.replace(/\s+/g, " ").trim().slice(0, 120);
+  const addCourse = async (name: string) => {
+    const c = await db.course.upsert({ where: { name: masterName(name) }, update: {}, create: { name: masterName(name) }, include: { specializations: true } });
+    courseBy.set(norm(name), c);
+    summary.added.push(`Course: ${c.name}`);
+    return c;
+  };
+  const addSpecialization = async (course: (typeof courses)[number], name: string) => {
+    const sp = await db.specialization.upsert({
+      where: { courseId_name: { courseId: course.id, name: masterName(name) } },
+      update: {},
+      create: { courseId: course.id, name: masterName(name) },
+    });
+    course.specializations.push(sp);
+    summary.added.push(`Specialization: ${course.name} → ${sp.name}`);
+    return sp;
+  };
+  const addUniversity = async (name: string) => {
+    const u = await db.university.upsert({ where: { name: masterName(name) }, update: {}, create: { name: masterName(name) } });
+    uniBy.set(norm(name), u.id);
+    summary.added.push(`University: ${u.name}`);
+    return u.id;
+  };
+  const addSession = async (name: string) => {
+    const se = await db.admissionSession.upsert({ where: { name: masterName(name) }, update: {}, create: { name: masterName(name) } });
+    sessionBy.set(norm(name), se.id);
+    summary.added.push(`Session: ${se.name}`);
+    return se.id;
+  };
+  const offered = new Set<string>();
+  const linkOffering = async (universityId: string, courseId: string, mode?: string) => {
+    const key = universityId + "|" + courseId;
+    if (offered.has(key)) return;
+    offered.add(key);
+    const existing = await db.universityCourse.findUnique({ where: { universityId_courseId: { universityId, courseId } } });
+    if (!existing) await db.universityCourse.create({ data: { universityId, courseId, modes: mode ? [mode as never] : [] } });
+  };
+  const addCenter = async (value: string, preferredCode?: string) => {
+    const raw = value.replace(/\s+/g, " ").trim();
+    const looksLikeCode = /^[A-Za-z0-9_-]{1,12}$/.test(raw);
+    let code = preferredCode ?? ((looksLikeCode ? raw : raw.replace(/[^A-Za-z0-9]/g, "").slice(0, 6)).toUpperCase() || "CTR");
+    for (let n = 2; await db.center.findUnique({ where: { code } }); n++) code = code.slice(0, 10) + n;
+    const c = await db.center.create({ data: { code, name: raw.slice(0, 120) } });
+    centerBy.set(norm(c.code), c.id);
+    centerBy.set(norm(raw), c.id);
+    centerName.set(c.id, c.name);
+    summary.added.push(`Center: ${c.name} (${c.code})`);
+    return c.id;
+  };
 
   // Center used when a row has none: the one picked on the page, else the only active center
-  const centerName = new Map(centers.map((c) => [c.id, c.name]));
-  const fallbackCenterId = defaults.centerId || (user.role === "ADMIN" && centers.length === 1 ? centers[0]!.id : undefined);
+  let fallbackCenterId = defaults.centerId || (user.role === "ADMIN" && centers.length === 1 ? centers[0]!.id : undefined);
   const counselorById = new Map(counselors.map((c) => [c.id, c]));
 
   for (const [i, raw] of data.entries()) {
@@ -150,18 +202,29 @@ export async function importLeadsCsv(
       const notFound = (what: string, val: string) => notes.push(`${what} "${val}" not found, left blank`);
 
       // ── masters: an unknown value leaves that field blank instead of rejecting the lead
-      const course = v("course") ? courseBy.get(norm(v("course")!)) : undefined;
-      if (v("course") && !course) notFound("Course", v("course")!);
+      let course = v("course") ? courseBy.get(norm(v("course")!)) : undefined;
+      if (v("course") && !course) {
+        if (autoAdd) course = await addCourse(v("course")!);
+        else notFound("Course", v("course")!);
+      }
       let spec: { id: string } | undefined;
       if (v("specialization") && course) {
         spec = course.specializations.find((s) => norm(s.name) === norm(v("specialization")!));
-        if (!spec) notes.push(`Specialization "${v("specialization")}" is not under ${course.name}, left blank`);
+        if (!spec && autoAdd) spec = await addSpecialization(course, v("specialization")!);
+        else if (!spec) notes.push(`Specialization "${v("specialization")}" is not under ${course.name}, left blank`);
       } else if (v("specialization") && !v("course")) notes.push(`Specialization "${v("specialization")}" ignored: no course given`);
-      const universityId = v("university") ? uniBy.get(norm(v("university")!)) : undefined;
-      if (v("university") && !universityId) notFound("University", v("university")!);
-      const sessionId = v("session") ? sessionBy.get(norm(v("session")!)) : undefined;
-      if (v("session") && !sessionId) notFound("Session", v("session")!);
+      let universityId = v("university") ? uniBy.get(norm(v("university")!)) : undefined;
+      if (v("university") && !universityId) {
+        if (autoAdd) universityId = await addUniversity(v("university")!);
+        else notFound("University", v("university")!);
+      }
+      let sessionId = v("session") ? sessionBy.get(norm(v("session")!)) : undefined;
+      if (v("session") && !sessionId) {
+        if (autoAdd) sessionId = await addSession(v("session")!);
+        else notFound("Session", v("session")!);
+      }
       const studyMode = v("studyMode") ? modeBy.get(norm(v("studyMode")!)) : undefined;
+      if (autoAdd && universityId && course) await linkOffering(universityId, course.id, studyMode);
       if (v("studyMode") && !studyMode) notes.push(`Study mode "${v("studyMode")}" not recognised (Online, Distance or Regular), left blank`);
       const rowSource = v("source") ? sourceBy.get(norm(v("source")!)) : undefined;
       const source = rowSource ?? defaults.source ?? "OTHER";
@@ -173,12 +236,14 @@ export async function importLeadsCsv(
       let centerId: string | undefined;
       if (user.role === "ADMIN") {
         centerId = v("center") ? centerBy.get(norm(v("center")!)) : undefined;
+        if (v("center") && !centerId && autoAdd) centerId = await addCenter(v("center")!);
+        if (!v("center") && !fallbackCenterId && autoAdd) fallbackCenterId = centerBy.get(norm("Head Office")) ?? (await addCenter("Head Office", "HO"));
         if (v("center") && !centerId) {
           if (!fallbackCenterId) throw new DomainError(`Center "${v("center")}" not found. Add it under Administration → Centers, or pick a Default center.`);
           notes.push(`Center "${v("center")}" not found, used ${centerName.get(fallbackCenterId) ?? "the default center"}`);
         }
         centerId ??= fallbackCenterId;
-        if (!centerId) throw new DomainError("No center for this lead: pick a Default center on this page, or add a Center Code column.");
+        if (!centerId) throw new DomainError("No center for this lead: pick a Default center, tick \"Add missing centers and masters\", or fill the Center Code column.");
       }
       const leadCenterId = user.role === "ADMIN" ? centerId : (user.centerId ?? undefined);
 
@@ -280,6 +345,6 @@ export async function importLeadsCsv(
     }
   }
 
-  await audit({ actor: user, action: "lead.import", entity: "Lead", after: { firstRow: rowOffset + 2, total: summary.total, created: summary.created, duplicates: summary.duplicates, withNotes: summary.withNotes, failed: summary.failed } });
+  await audit({ actor: user, action: "lead.import", entity: "Lead", after: { firstRow: rowOffset + 2, total: summary.total, created: summary.created, duplicates: summary.duplicates, withNotes: summary.withNotes, failed: summary.failed, added: summary.added } });
   return summary;
 }

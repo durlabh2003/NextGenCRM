@@ -61,18 +61,18 @@ export function ImportForm({
       return setState({ ok: false, error: `The first row must be column names including "Name" and "Mobile". Found: ${header.slice(0, 8).join(", ") || "nothing"}. Download the template to see the expected columns.` });
     }
     // Admin: every row needs a center, from its own column or the Default center
-    if (isSuperAdmin && !centerId) {
-      if (centers.length === 0) return setState({ ok: false, error: "There are no centers yet. Add one under Administration → Centers, then import." });
+    if (isSuperAdmin && !centerId && !createMissing) {
+      if (centers.length === 0) return setState({ ok: false, error: "There are no centers yet. Tick \"Add missing centers and masters\", or add a center under Administration → Centers." });
       if (centers.length > 1) {
         const ci = cols.findIndex((c) => CENTER_HEADERS.includes(c));
         const missing = ci < 0 ? body.length : body.filter((r) => !r[ci]?.trim()).length;
-        if (missing > 0) return setState({ ok: false, error: `${missing} row${missing === 1 ? " has" : "s have"} no Center Code. Pick a Default center above, then import.` });
+        if (missing > 0) return setState({ ok: false, error: `${missing} row${missing === 1 ? " has" : "s have"} no Center Code. Pick a Default center above, or tick "Add missing centers and masters".` });
       }
     }
 
     setPending(true);
     setState({ ok: false });
-    const total: ImportSummary = { total: body.length, created: 0, duplicates: 0, withNotes: 0, failed: 0, rows: [] };
+    const total: ImportSummary = { total: body.length, created: 0, duplicates: 0, withNotes: 0, failed: 0, rows: [], added: [] };
     const finish = (error?: string) => {
       const done = `${total.created} created (${total.duplicates} flagged duplicate, ${total.withNotes} with notes), ${total.failed} failed`;
       setState({ ok: !error, error, message: error ? `Stopped early: ${done}.` : `Import finished: ${done}.`, summary: total });
@@ -91,6 +91,7 @@ export function ImportForm({
         if (typeof v === "string" && v) fd.set(k, v);
       }
       fd.set("rowOffset", String(start));
+      if (isSuperAdmin && createMissing) fd.set("createMissing", "on");
       let res: ImportState;
       try {
         res = await importLeadsAction({ ok: false }, fd);
@@ -106,10 +107,12 @@ export function ImportForm({
       total.withNotes += res.summary.withNotes;
       total.failed += res.summary.failed;
       total.rows.push(...res.summary.rows);
+      total.added.push(...res.summary.added.filter((a) => !total.added.includes(a)));
     }
     finish();
   }
   const [centerId, setCenterId] = useState(centers.length === 1 ? centers[0]!.id : "");
+  const [createMissing, setCreateMissing] = useState(true);
   const templateHref = `data:text/csv;charset=utf-8,${encodeURIComponent(TEMPLATE_HEADERS.join(",") + "\n" + TEMPLATE_ROW.map((v) => `"${v}"`).join(",") + "\n")}`;
 
   return (
@@ -126,7 +129,7 @@ export function ImportForm({
         <div className="space-y-2 p-4 text-sm text-slate-600">
           <p>
             Required columns: <strong>Name</strong> and <strong>Mobile</strong>. Course, university, session, center and counsellor are matched by
-            name (case-insensitive). A value that does not match or is invalid is left blank and noted on that row; only rows with no phone number at all are skipped.
+            name (case-insensitive). With "Add missing centers and masters" ticked, any new one is created; otherwise it is left blank and noted on that row. Only rows with no phone number at all are skipped.
           </p>
           <p className="text-xs text-slate-500">Accepted headers: {TEMPLATE_HEADERS.join(", ")}.</p>
         </div>
@@ -175,6 +178,18 @@ export function ImportForm({
               ))}
             </select>
           </label>
+          {isSuperAdmin && (
+            <label className="flex items-start gap-2 text-sm sm:col-span-2">
+              <input type="checkbox" className="mt-0.5" checked={createMissing} onChange={(e) => setCreateMissing(e.target.checked)} />
+              <span>
+                <span className="font-medium text-slate-800">Add missing centers and masters</span>
+                <span className="block text-xs text-slate-500">
+                  Centers, courses, specializations, universities and sessions named in the file but not set up yet are created, and rows with no
+                  center go to the Default center (or a new &quot;Head Office&quot;). Untick to leave unknown values blank instead.
+                </span>
+              </span>
+            </label>
+          )}
           <div className="flex items-center justify-end gap-3 sm:col-span-2">
             {pending && <span className="text-sm text-slate-500">{progress}</span>}
             <Button type="submit" disabled={pending}>
@@ -189,6 +204,12 @@ export function ImportForm({
       {state.summary && (
         <Card>
           <CardHeader title="3. Result" subtitle={state.message} />
+          {state.summary.added.length > 0 && (
+            <div className="mx-4 mt-4 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900">
+              <p className="font-medium">Added to the app from this file ({state.summary.added.length}). Review them under Administration:</p>
+              <p className="mt-1 text-xs">{state.summary.added.join(" · ")}</p>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-5">
             {[
               ["Rows", state.summary.total],

@@ -165,6 +165,7 @@ export async function importLeadsAction(_prev: ImportState, fd: FormData): Promi
       centerId: (fd.get("centerId") as string) || undefined,
       counselorId: (fd.get("counselorId") as string) || undefined,
       source: (fd.get("source") as string) || undefined,
+      createMissing: fd.get("createMissing") === "on",
     }, Math.max(0, Math.min(Number(fd.get("rowOffset")) || 0, 1_000_000)));
     revalidatePath("/leads");
     return { ok: true, message: `Import finished: ${summary.created} created (${summary.duplicates} flagged duplicate), ${summary.failed} failed.`, summary };
