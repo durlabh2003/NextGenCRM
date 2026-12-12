@@ -13,10 +13,11 @@ export const MAX_IMPORT_ROWS = 2000;
 const HEADER_MAP: Record<string, string> = {
   name: "fullName", fullname: "fullName", studentname: "fullName", studentfullname: "fullName",
   mobile: "mobile", phone: "mobile", mobilenumber: "mobile", mobileno: "mobile", phonenumber: "mobile", contact: "mobile",
+  phoneno: "mobile", contactno: "mobile", contactnumber: "mobile", mobilephone: "mobile", studentmobile: "mobile", cell: "mobile",
   whatsapp: "whatsapp", whatsappnumber: "whatsapp", whatsappno: "whatsapp",
-  email: "email", emailaddress: "email", emailid: "email",
+  email: "email", emailaddress: "email", emailid: "email", mail: "email", mailid: "email",
   city: "city", state: "state",
-  qualification: "qualification", highestqualification: "qualification",
+  qualification: "qualification", highestqualification: "qualification", education: "qualification", lastqualification: "qualification",
   passingyear: "passingYear", yearofpassing: "passingYear",
   course: "course", preferredcourse: "course",
   specialization: "specialization", preferredspecialization: "specialization", specialisation: "specialization",
@@ -28,15 +29,49 @@ const HEADER_MAP: Record<string, string> = {
   utmsource: "utmSource", utmmedium: "utmMedium", utmcampaign: "utmCampaign",
   center: "center", centercode: "center", centre: "center",
   counselor: "counselor", counseloremail: "counselor", counsellor: "counselor", counselloremail: "counselor",
-  priority: "priority",
+  priority: "priority", leadpriority: "priority", temperature: "priority",
   careergoals: "careerGoals", goals: "careerGoals",
   notes: "counsellingNotes", counsellingnotes: "counsellingNotes", remarks: "counsellingNotes",
 };
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
-export type ImportRowResult = { row: number; status: "created" | "duplicate" | "failed"; leadCode?: string; message?: string };
-export type ImportSummary = { total: number; created: number; duplicates: number; failed: number; rows: ImportRowResult[] };
+/** `notes`: what was left blank or adjusted on an imported row. */
+export type ImportRowResult = { row: number; status: "created" | "duplicate" | "failed"; leadCode?: string; message?: string; notes?: string[] };
+export type ImportSummary = { total: number; created: number; duplicates: number; withNotes: number; failed: number; rows: ImportRowResult[] };
+
+/** Optional lead fields: an invalid value is dropped (with a note) instead of rejecting the whole row. */
+const OPTIONAL_FIELDS: Record<string, string> = {
+  whatsapp: "WhatsApp", email: "Email", passingYear: "Passing year", city: "City", state: "State", qualification: "Qualification",
+  campaignName: "Campaign", utmSource: "UTM source", utmMedium: "UTM medium", utmCampaign: "UTM campaign",
+  careerGoals: "Career goals", counsellingNotes: "Notes",
+};
+const SOURCE_ALIASES: Record<string, string> = {
+  facebookads: "FACEBOOK", fbads: "FACEBOOK", fbleadform: "FACEBOOK", metaleadform: "META_ADS", metaad: "META_ADS",
+  insta: "INSTAGRAM", instagramads: "INSTAGRAM", googleads: "GOOGLE", adwords: "GOOGLE", googlesearch: "GOOGLE",
+  web: "WEBSITE", websiteform: "WEBSITE", landingpage: "WEBSITE", wa: "WHATSAPP", whatsappbroadcast: "WHATSAPP",
+  studentreference: "STUDENT_REFERRAL", reference: "STUDENT_REFERRAL", friend: "STUDENT_REFERRAL", partner: "BUSINESS_PARTNER",
+  agent: "BUSINESS_PARTNER", telecalling: "CALLING", coldcall: "CALLING", call: "CALLING", visit: "WALK_IN", walkins: "WALK_IN",
+  seo: "ORGANIC", direct: "ORGANIC",
+};
+const MODE_ALIASES: Record<string, string> = {
+  odl: "DISTANCE", distancelearning: "DISTANCE", correspondence: "DISTANCE", online: "ONLINE", onlinelearning: "ONLINE", elearning: "ONLINE",
+  offline: "REGULAR", fulltime: "REGULAR", classroom: "REGULAR", oncampus: "REGULAR",
+};
+const PRIORITY_ALIASES: Record<string, string> = { high: "HOT", urgent: "HOT", h: "HOT", medium: "WARM", normal: "WARM", m: "WARM", low: "COLD", l: "COLD" };
+
+/** Phone-like runs in a cell such as "98765 43210 / 91234-56789 (father)". */
+function phoneNumbersIn(s: string): string[] {
+  return (s.match(/\+?\d[\d\s().-]{8,}\d/g) ?? [])
+    .map((x) => x.replace(/\./g, " ").replace(/\s+/g, " ").trim())
+    .filter((x) => {
+      const n = x.replace(/\D/g, "").length;
+      return n >= 10 && n <= 13;
+    });
+}
+const PHONE_OK = /^[+\d\s()-]{10,18}$/;
+
+const clip = (s: string | undefined, max: number) => (s && s.length > max ? s.slice(0, max) : s);
 
 /** `rowOffset`: rows already sent in earlier batches of the same file, so row numbers match the original file. */
 export async function importLeadsCsv(
@@ -65,7 +100,7 @@ export async function importLeadsCsv(
     db.university.findMany(),
     db.admissionSession.findMany(),
     user.role === "ADMIN" ? db.center.findMany({ where: { isActive: true } }) : Promise.resolve([]),
-    db.user.findMany({ where: counselorScope(user), select: { id: true, email: true, name: true, centerId: true } }),
+    db.user.findMany({ where: counselorScope(user), select: { id: true, email: true, name: true, centerId: true, isActive: true } }),
   ]);
   const courseBy = new Map(courses.map((c) => [norm(c.name), c]));
   const uniBy = new Map<string, string>();
@@ -79,7 +114,7 @@ export async function importLeadsCsv(
     centerBy.set(norm(c.code), c.id);
     centerBy.set(norm(c.name), c.id);
   });
-  const counselorBy = new Map<string, { id: string; centerId: string | null }>();
+  const counselorBy = new Map<string, { id: string; centerId: string | null; isActive: boolean }>();
   counselors.forEach((c) => {
     counselorBy.set(c.email.toLowerCase(), c);
     counselorBy.set(norm(c.name), c);
@@ -94,63 +129,157 @@ export async function importLeadsCsv(
   sourceBy.set("meta", "META_ADS");
   sourceBy.set("walkin", "WALK_IN");
   sourceBy.set("referral", "STUDENT_REFERRAL");
-  const modeBy = new Map(STUDY_MODES.map((m) => [norm(m.label), m.value]));
-  const prioBy = new Map(PRIORITIES.map((p) => [norm(p.label), p.value]));
+  for (const [alias, value] of Object.entries(SOURCE_ALIASES)) sourceBy.set(alias, value);
+  const modeBy = new Map<string, string>(STUDY_MODES.map((m) => [norm(m.label), m.value]));
+  for (const [alias, value] of Object.entries(MODE_ALIASES)) modeBy.set(alias, value);
+  const prioBy = new Map<string, string>(PRIORITIES.map((p) => [norm(p.label), p.value]));
+  for (const [alias, value] of Object.entries(PRIORITY_ALIASES)) prioBy.set(alias, value);
 
-  const summary: ImportSummary = { total: data.length, created: 0, duplicates: 0, failed: 0, rows: [] };
+  const summary: ImportSummary = { total: data.length, created: 0, duplicates: 0, withNotes: 0, failed: 0, rows: [] };
+
+  // Center used when a row has none: the one picked on the page, else the only active center
+  const centerName = new Map(centers.map((c) => [c.id, c.name]));
+  const fallbackCenterId = defaults.centerId || (user.role === "ADMIN" && centers.length === 1 ? centers[0]!.id : undefined);
+  const counselorById = new Map(counselors.map((c) => [c.id, c]));
 
   for (const [i, raw] of data.entries()) {
     const rowNo = rowOffset + i + 2; // header is row 1
+    const notes: string[] = [];
     try {
       const v = (k: string) => raw[k]?.trim() || undefined;
-      const course = v("course") ? courseBy.get(norm(v("course")!)) : undefined;
-      if (v("course") && !course) throw new DomainError(`Unknown course "${v("course")}"`);
-      const spec = v("specialization") && course ? course.specializations.find((s) => norm(s.name) === norm(v("specialization")!)) : undefined;
-      const universityId = v("university") ? uniBy.get(norm(v("university")!)) : undefined;
-      if (v("university") && !universityId) throw new DomainError(`Unknown university "${v("university")}"`);
-      const centerId = v("center") ? centerBy.get(norm(v("center")!)) : defaults.centerId;
-      if (v("center") && !centerId && user.role === "ADMIN") throw new DomainError(`Unknown center "${v("center")}"`);
-      const counselor = v("counselor") ? (counselorBy.get(v("counselor")!.toLowerCase()) ?? counselorBy.get(norm(v("counselor")!))) : undefined;
-      if (v("counselor") && !counselor) throw new DomainError(`Unknown counsellor "${v("counselor")}"`);
+      const notFound = (what: string, val: string) => notes.push(`${what} "${val}" not found, left blank`);
 
-      const candidate = {
-        fullName: v("fullName"),
-        mobile: v("mobile"),
-        whatsapp: v("whatsapp"),
+      // ── masters: an unknown value leaves that field blank instead of rejecting the lead
+      const course = v("course") ? courseBy.get(norm(v("course")!)) : undefined;
+      if (v("course") && !course) notFound("Course", v("course")!);
+      let spec: { id: string } | undefined;
+      if (v("specialization") && course) {
+        spec = course.specializations.find((s) => norm(s.name) === norm(v("specialization")!));
+        if (!spec) notes.push(`Specialization "${v("specialization")}" is not under ${course.name}, left blank`);
+      } else if (v("specialization") && !v("course")) notes.push(`Specialization "${v("specialization")}" ignored: no course given`);
+      const universityId = v("university") ? uniBy.get(norm(v("university")!)) : undefined;
+      if (v("university") && !universityId) notFound("University", v("university")!);
+      const sessionId = v("session") ? sessionBy.get(norm(v("session")!)) : undefined;
+      if (v("session") && !sessionId) notFound("Session", v("session")!);
+      const studyMode = v("studyMode") ? modeBy.get(norm(v("studyMode")!)) : undefined;
+      if (v("studyMode") && !studyMode) notes.push(`Study mode "${v("studyMode")}" not recognised (Online, Distance or Regular), left blank`);
+      const rowSource = v("source") ? sourceBy.get(norm(v("source")!)) : undefined;
+      const source = rowSource ?? defaults.source ?? "OTHER";
+      if (v("source") && !rowSource) notes.push(`Source "${v("source")}" not recognised, used ${LEAD_SOURCES.find((s) => s.value === source)?.label ?? source}`);
+      const rowPriority = v("priority") ? prioBy.get(norm(v("priority")!)) : undefined;
+      if (v("priority") && !rowPriority) notes.push(`Priority "${v("priority")}" not recognised, set to Warm`);
+
+      // ── center (Center and Counsellor users always import into their own center)
+      let centerId: string | undefined;
+      if (user.role === "ADMIN") {
+        centerId = v("center") ? centerBy.get(norm(v("center")!)) : undefined;
+        if (v("center") && !centerId) {
+          if (!fallbackCenterId) throw new DomainError(`Center "${v("center")}" not found. Add it under Administration → Centers, or pick a Default center.`);
+          notes.push(`Center "${v("center")}" not found, used ${centerName.get(fallbackCenterId) ?? "the default center"}`);
+        }
+        centerId ??= fallbackCenterId;
+        if (!centerId) throw new DomainError("No center for this lead: pick a Default center on this page, or add a Center Code column.");
+      }
+      const leadCenterId = user.role === "ADMIN" ? centerId : (user.centerId ?? undefined);
+
+      // ── counsellor: unknown or from another center → unassigned
+      let counselorId: string | undefined;
+      if (v("counselor")) {
+        const c = counselorBy.get(v("counselor")!.toLowerCase()) ?? counselorBy.get(norm(v("counselor")!));
+        if (!c) notes.push(`Counsellor "${v("counselor")}" not found or deactivated, left unassigned`);
+        else if (!c.isActive) notes.push(`Counsellor "${v("counselor")}" is deactivated, left unassigned`);
+        else if (c.centerId !== leadCenterId) notes.push(`Counsellor "${v("counselor")}" works in another center, left unassigned`);
+        else counselorId = c.id;
+      } else if (defaults.counselorId) {
+        const c = counselorById.get(defaults.counselorId);
+        if (c && c.isActive && c.centerId === leadCenterId) counselorId = c.id;
+        else notes.push("Default counsellor works in another center, left unassigned");
+      }
+
+      // ── contact details: a lead is useful as long as there is a number to call
+      let fullName = v("fullName")?.replace(/\s+/g, " ");
+      let mobile = v("mobile");
+      let whatsapp = v("whatsapp");
+      if (mobile && /^\d+(\.\d+)?e\+?\d+$/i.test(mobile)) {
+        throw new DomainError(`Mobile "${mobile}" was changed by Excel into a number. Format the Mobile column as Text, retype it, and export again.`);
+      }
+      if (mobile && !PHONE_OK.test(mobile)) {
+        const found = phoneNumbersIn(mobile);
+        if (found.length) {
+          notes.push(`Mobile "${mobile.slice(0, 40)}" cleaned to ${found[0]}`);
+          if (found[1] && !whatsapp) {
+            whatsapp = found[1];
+            notes.push(`Second number ${found[1]} saved as WhatsApp`);
+          }
+          mobile = found[0];
+        }
+      }
+      if (whatsapp && !PHONE_OK.test(whatsapp)) whatsapp = phoneNumbersIn(whatsapp)[0] ?? whatsapp;
+      if (!mobile && whatsapp) {
+        mobile = whatsapp;
+        notes.push("No mobile number, used the WhatsApp number");
+      }
+      if (!mobile) throw new DomainError("No mobile or WhatsApp number, so this lead can't be contacted.");
+      if (!fullName || fullName.length < 2) {
+        notes.push(fullName ? `Name "${fullName}" too short, saved as "Unknown student"` : 'Name missing, saved as "Unknown student"; update it after the first call');
+        fullName = "Unknown student";
+      }
+
+      const candidate: Record<string, unknown> = {
+        fullName: clip(fullName, 120),
+        mobile,
+        whatsapp,
         email: v("email"),
-        city: v("city"),
-        state: v("state"),
-        qualification: v("qualification"),
+        city: clip(v("city"), 80),
+        state: clip(v("state"), 80),
+        qualification: clip(v("qualification"), 80),
         passingYear: v("passingYear"),
         courseId: course?.id,
         specializationId: spec?.id,
         universityId,
-        sessionId: v("session") ? sessionBy.get(norm(v("session")!)) : undefined,
-        studyMode: v("studyMode") ? modeBy.get(norm(v("studyMode")!)) : undefined,
-        source: (v("source") ? sourceBy.get(norm(v("source")!)) : undefined) ?? defaults.source ?? "OTHER",
-        campaignName: v("campaignName"),
-        utmSource: v("utmSource"),
-        utmMedium: v("utmMedium"),
-        utmCampaign: v("utmCampaign"),
+        sessionId,
+        studyMode,
+        source,
+        campaignName: clip(v("campaignName"), 120),
+        utmSource: clip(v("utmSource"), 120),
+        utmMedium: clip(v("utmMedium"), 120),
+        utmCampaign: clip(v("utmCampaign"), 120),
         centerId,
-        counselorId: counselor?.id ?? defaults.counselorId,
-        priority: (v("priority") ? prioBy.get(norm(v("priority")!)) : undefined) ?? "WARM",
-        careerGoals: v("careerGoals"),
-        counsellingNotes: v("counsellingNotes"),
+        counselorId,
+        priority: rowPriority ?? "WARM",
+        careerGoals: clip(v("careerGoals"), 2000),
+        counsellingNotes: clip(v("counsellingNotes"), 5000),
         consentSource: "Imported",
       };
-      const input = leadInputSchema.safeParse(candidate);
-      if (!input.success) throw new DomainError(firstIssue(input.error));
+
+      // ── an invalid optional value (bad email, odd passing year…) is dropped with a note; only name and mobile are must-haves
+      let input = leadInputSchema.safeParse(candidate);
+      for (let tries = 0; !input.success && tries < 5; tries++) {
+        const bad = [...new Set(input.error.issues.map((x) => String(x.path[0])))].filter((k) => k in OPTIONAL_FIELDS);
+        if (!bad.length) break;
+        for (const k of bad) {
+          notes.push(`${OPTIONAL_FIELDS[k]} "${String(candidate[k]).slice(0, 40)}" is not valid, left blank`);
+          delete candidate[k];
+        }
+        input = leadInputSchema.safeParse(candidate);
+      }
+      if (!input.success) {
+        const k = String(input.error.issues[0]?.path[0] ?? "");
+        if (k === "mobile") throw new DomainError(`Mobile "${String(mobile).slice(0, 40)}" is not a valid phone number (needs at least 10 digits).`);
+        throw new DomainError(firstIssue(input.error));
+      }
+
       const res = await createLead(user, input.data, { viaImport: true });
       if (res.isDuplicate) summary.duplicates++;
+      if (notes.length) summary.withNotes++;
       summary.created++;
-      summary.rows.push({ row: rowNo, status: res.isDuplicate ? "duplicate" : "created", leadCode: res.lead.leadCode });
+      summary.rows.push({ row: rowNo, status: res.isDuplicate ? "duplicate" : "created", leadCode: res.lead.leadCode, ...(notes.length ? { notes } : {}) });
     } catch (e) {
       summary.failed++;
       summary.rows.push({ row: rowNo, status: "failed", message: e instanceof Error ? e.message : "Unknown error" });
     }
   }
 
-  await audit({ actor: user, action: "lead.import", entity: "Lead", after: { firstRow: rowOffset + 2, total: summary.total, created: summary.created, duplicates: summary.duplicates, failed: summary.failed } });
+  await audit({ actor: user, action: "lead.import", entity: "Lead", after: { firstRow: rowOffset + 2, total: summary.total, created: summary.created, duplicates: summary.duplicates, withNotes: summary.withNotes, failed: summary.failed } });
   return summary;
 }

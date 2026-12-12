@@ -12,6 +12,10 @@ import { cn } from "@/lib/utils";
 /** Rows per request: each batch finishes in a few seconds, well inside Vercel's time limit. */
 const BATCH_SIZE = 100;
 const MAX_ROWS = 2000;
+const norm = (h: string) => h.toLowerCase().replace(/[^a-z0-9]/g, "");
+const NAME_HEADERS = ["name", "fullname", "studentname", "studentfullname"];
+const MOBILE_HEADERS = ["mobile", "phone", "mobilenumber", "mobileno", "phonenumber", "contact", "phoneno", "contactno", "contactnumber", "mobilephone", "studentmobile", "cell", "whatsapp", "whatsappnumber", "whatsappno"];
+const CENTER_HEADERS = ["center", "centercode", "centre"];
 
 const TEMPLATE_HEADERS = [
   "Name", "Mobile", "WhatsApp", "Email", "City", "State", "Qualification", "Passing Year", "Course", "Specialization",
@@ -42,6 +46,9 @@ export function ImportForm({
     const form = new FormData(e.currentTarget);
     const file = form.get("file");
     if (!(file instanceof File) || file.size === 0) return setState({ ok: false, error: "Choose a CSV file." });
+    if (/\.(xlsx?|ods|numbers)$/i.test(file.name)) {
+      return setState({ ok: false, error: "This is a spreadsheet file. In Excel or Google Sheets use File → Save as / Download → CSV, then upload the .csv file." });
+    }
     if (!/\.csv$/i.test(file.name)) return setState({ ok: false, error: "Only .csv files are supported." });
     if (file.size > 5 * 1024 * 1024) return setState({ ok: false, error: "File is larger than 5 MB." });
 
@@ -49,12 +56,25 @@ export function ImportForm({
     const [header, ...body] = parsed.data;
     if (!header || body.length === 0) return setState({ ok: false, error: "The file has no data rows." });
     if (body.length > MAX_ROWS) return setState({ ok: false, error: `Maximum ${MAX_ROWS} rows per import. Split the file and try again.` });
+    const cols = header.map(norm);
+    if (!cols.some((c) => NAME_HEADERS.includes(c)) || !cols.some((c) => MOBILE_HEADERS.includes(c))) {
+      return setState({ ok: false, error: `The first row must be column names including "Name" and "Mobile". Found: ${header.slice(0, 8).join(", ") || "nothing"}. Download the template to see the expected columns.` });
+    }
+    // Admin: every row needs a center, from its own column or the Default center
+    if (isSuperAdmin && !centerId) {
+      if (centers.length === 0) return setState({ ok: false, error: "There are no centers yet. Add one under Administration → Centers, then import." });
+      if (centers.length > 1) {
+        const ci = cols.findIndex((c) => CENTER_HEADERS.includes(c));
+        const missing = ci < 0 ? body.length : body.filter((r) => !r[ci]?.trim()).length;
+        if (missing > 0) return setState({ ok: false, error: `${missing} row${missing === 1 ? " has" : "s have"} no Center Code. Pick a Default center above, then import.` });
+      }
+    }
 
     setPending(true);
     setState({ ok: false });
-    const total: ImportSummary = { total: body.length, created: 0, duplicates: 0, failed: 0, rows: [] };
+    const total: ImportSummary = { total: body.length, created: 0, duplicates: 0, withNotes: 0, failed: 0, rows: [] };
     const finish = (error?: string) => {
-      const done = `${total.created} created (${total.duplicates} flagged duplicate), ${total.failed} failed`;
+      const done = `${total.created} created (${total.duplicates} flagged duplicate, ${total.withNotes} with notes), ${total.failed} failed`;
       setState({ ok: !error, error, message: error ? `Stopped early: ${done}.` : `Import finished: ${done}.`, summary: total });
       setPending(false);
       setProgress("");
@@ -83,6 +103,7 @@ export function ImportForm({
       if (!res.summary) return finish(`${res.error ?? "Import failed"} (rows ${start + 1}–${end}). Rows before ${start + 1} were imported.`);
       total.created += res.summary.created;
       total.duplicates += res.summary.duplicates;
+      total.withNotes += res.summary.withNotes;
       total.failed += res.summary.failed;
       total.rows.push(...res.summary.rows);
     }
@@ -105,7 +126,7 @@ export function ImportForm({
         <div className="space-y-2 p-4 text-sm text-slate-600">
           <p>
             Required columns: <strong>Name</strong> and <strong>Mobile</strong>. Course, university, session, center and counsellor are matched by
-            name (case-insensitive). Unknown values fail that row only.
+            name (case-insensitive). A value that does not match or is invalid is left blank and noted on that row; only rows with no phone number at all are skipped.
           </p>
           <p className="text-xs text-slate-500">Accepted headers: {TEMPLATE_HEADERS.join(", ")}.</p>
         </div>
@@ -168,11 +189,12 @@ export function ImportForm({
       {state.summary && (
         <Card>
           <CardHeader title="3. Result" subtitle={state.message} />
-          <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-5">
             {[
               ["Rows", state.summary.total],
               ["Created", state.summary.created],
               ["Flagged duplicate", state.summary.duplicates],
+              ["Imported with notes", state.summary.withNotes],
               ["Failed", state.summary.failed],
             ].map(([k, v]) => (
               <div key={k} className="rounded-lg bg-slate-50 p-3">
@@ -181,7 +203,7 @@ export function ImportForm({
               </div>
             ))}
           </div>
-          {state.summary.rows.some((r) => r.status !== "created") && (
+          {state.summary.rows.some((r) => r.status !== "created" || r.notes) && (
             <div className="max-h-80 overflow-y-auto border-t border-slate-100">
               <table className="min-w-full text-sm">
                 <thead className="sticky top-0 bg-slate-50 text-left text-xs uppercase text-slate-500">
@@ -193,12 +215,19 @@ export function ImportForm({
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {state.summary.rows
-                    .filter((r) => r.status !== "created")
+                    .filter((r) => r.status !== "created" || r.notes)
                     .map((r) => (
                       <tr key={r.row}>
                         <td className="px-4 py-1.5 tabular-nums">{r.row}</td>
-                        <td className={cn("px-4 py-1.5 font-medium", r.status === "failed" ? "text-red-600" : "text-fuchsia-700")}>{r.status}</td>
-                        <td className="px-4 py-1.5 text-slate-600">{r.message ?? r.leadCode}</td>
+                        <td className={cn("px-4 py-1.5 font-medium whitespace-nowrap", r.status === "failed" ? "text-red-600" : r.status === "duplicate" ? "text-fuchsia-700" : "text-amber-700")}>
+                          {r.status === "failed" ? "not imported" : r.status === "duplicate" ? "duplicate" : "imported"}
+                        </td>
+                        <td className="px-4 py-1.5 text-slate-600">
+                          {r.message ?? r.leadCode}
+                          {r.notes?.map((n) => (
+                            <span key={n} className="block text-xs text-amber-700">• {n}</span>
+                          ))}
+                        </td>
                       </tr>
                     ))}
                 </tbody>
