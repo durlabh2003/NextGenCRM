@@ -33,7 +33,12 @@ export async function loginAction(_prev: ActionState, formData: FormData): Promi
 
   let user;
   try {
-    user = await db.user.findUnique({ where: { email }, include: { center: { select: { isActive: true } } } });
+    // Emails are matched ignoring letter case, also for accounts stored with capitals (e.g. edited directly in the database)
+    user = await db.user.findFirst({
+      where: { email: { equals: email, mode: "insensitive" } },
+      include: { center: { select: { isActive: true } } },
+      orderBy: { createdAt: "asc" },
+    });
   } catch (e) {
     // e.g. the database is paused or unreachable — show a message instead of crashing the page
     console.error("[login] database error", e);
@@ -50,7 +55,7 @@ export async function loginAction(_prev: ActionState, formData: FormData): Promi
   }
   attempts.delete(email);
 
-  await createSession(user.id);
+  await createSession(user.id, user.passwordHash);
   await db.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
   await audit({
     actor: { id: user.id, name: user.name, email: user.email, role: user.role, centerId: user.centerId, centerName: null, canCreateLeads: user.canCreateLeads, canUploadDocuments: user.canUploadDocuments },

@@ -6,12 +6,13 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { ActionForm } from "@/components/ui/action-form";
 import type { MasterKind } from "@/server/admin";
 import { saveMasterAction } from "../actions";
+import { SelectWithNew } from "@/components/admin/select-with-new";
 
 export const metadata = { title: "Masters" };
 
 type Field =
   | { name: string; label: string; type: "text" | "number" | "date"; required?: boolean; width?: string }
-  | { name: string; label: string; type: "select"; options: { value: string; label: string }[]; required?: boolean; width?: string }
+  | { name: string; label: string; type: "select"; options: { value: string; label: string }[]; required?: boolean; width?: string; allowNew?: { name: string; label: string } }
   | { name: string; label: string; type: "check" };
 type Row = { id: string } & Record<string, unknown>;
 
@@ -43,7 +44,9 @@ function Inputs({ fields, row }: { fields: Field[]; row?: Row }) {
               {f.label}
               {f.required && " *"}
             </span>
-            {f.type === "select" ? (
+            {f.type === "select" && f.allowNew ? (
+              <SelectWithNew name={f.name} newName={f.allowNew.name} newLabel={f.allowNew.label} options={f.options} defaultValue={v == null ? undefined : String(v)} required={f.required} />
+            ) : f.type === "select" ? (
               <select name={f.name} required={f.required} defaultValue={v == null ? "" : String(v)} className="field">
                 {!f.required && <option value="">—</option>}
                 {f.options.map((o) => (
@@ -210,7 +213,7 @@ export default async function MastersPage() {
           subtitle="Belong to a course"
           rows={specializations}
           fields={[
-            { name: "courseId", label: "Course", type: "select", options: courseOptions, required: true, width: "w-40" },
+            { name: "courseId", label: "Course", type: "select", options: courseOptions, required: true, width: "min-w-40", allowNew: { name: "newCourseName", label: "New course" } },
             { name: "name", label: "Name", type: "text", required: true },
             active,
           ]}

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { can, ROLE_LABEL } from "@/lib/rbac";
 import { initials } from "@/lib/utils";
@@ -45,13 +46,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           {user.role === "ADMIN" ? "Owner workspace · all centers" : user.centerName}
         </div>
         <div className="flex items-center gap-3">
-          <div className="hidden text-right sm:block">
-            <p className="text-sm font-medium text-slate-900">{user.name}</p>
-            <p className="text-[11px] text-slate-500">{ROLE_LABEL[user.role]}</p>
-          </div>
-          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-100 text-xs font-semibold text-brand-700">
-            {initials(user.name)}
-          </div>
+          <Link href="/account" title="My account · change password" className="flex items-center gap-3 rounded-md px-1 py-0.5 hover:bg-slate-100">
+            <div className="hidden text-right sm:block">
+              <p className="text-sm font-medium text-slate-900">{user.name}</p>
+              <p className="text-[11px] text-slate-500">{ROLE_LABEL[user.role]} · My account</p>
+            </div>
+            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-100 text-xs font-semibold text-brand-700">
+              {initials(user.name)}
+            </div>
+          </Link>
           <form action={logoutAction}>
             <button className="rounded-md px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-900">Sign out</button>
           </form>

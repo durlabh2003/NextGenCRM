@@ -66,6 +66,13 @@ export async function saveUser(user: SessionUser, input: UserInput) {
     canUploadDocuments: input.canUploadDocuments,
   };
 
+  // "Riya@X.com" and "riya@x.com" are the same person: refuse a second account whatever the letter case
+  const taken = await db.user.findFirst({
+    where: { email: { equals: input.email, mode: "insensitive" }, ...(input.id ? { id: { not: input.id } } : {}) },
+    select: { id: true },
+  });
+  if (taken) throw new DomainError(`${input.email} already has an account.`, { email: ["Already used"] });
+
   try {
     if (input.id) {
       const before = await db.user.findFirst({ where: { AND: [{ id: input.id }, manageableUsers(user)] } });
@@ -115,7 +122,7 @@ const id = z.string().trim().min(1).max(40).optional();
 export const MASTER_SCHEMAS = {
   university: z.object({ id, name: z.string().trim().min(2).max(160), shortName: optText(40), city: optText(80), state: optText(80), isActive: checkbox }),
   course: z.object({ id, name: z.string().trim().min(1).max(120), level: optText(40), durationMonths: z.coerce.number().int().min(1).max(120).optional(), isActive: checkbox }),
-  specialization: z.object({ id, courseId: z.string().min(1, "Pick a course"), name: z.string().trim().min(1).max(120), isActive: checkbox }),
+  specialization: z.object({ id, courseId: z.string().min(1, "Pick a course"), newCourseName: optText(120), name: z.string().trim().min(1).max(120), isActive: checkbox }),
   session: z.object({ id, name: z.string().trim().min(2).max(80), startDate: optDate, endDate: optDate, isActive: checkbox }),
   lostReason: z.object({ id, label: z.string().trim().min(2).max(200), isActive: checkbox }),
   leadStage: z.object({
@@ -143,6 +150,21 @@ export async function saveMaster(user: SessionUser, kind: MasterKind, raw: Recor
   const parsed = MASTER_SCHEMAS[kind].safeParse(raw);
   if (!parsed.success) throw new DomainError(firstIssue(parsed.error));
   const { id: rowId, ...data } = parsed.data as { id?: string } & Record<string, unknown>;
+
+  // Specialization form can name a course that doesn't exist yet: reuse a same-named one, else create it
+  if (kind === "specialization") {
+    const { newCourseName, ...rest } = data as { newCourseName?: string; courseId: string };
+    if (rest.courseId === "__new__") {
+      const courseName = newCourseName?.replace(/\s+/g, " ").trim();
+      if (!courseName) throw new DomainError("Type the new course's name.");
+      const existing = await db.course.findFirst({ where: { name: { equals: courseName, mode: "insensitive" } } });
+      const course = existing ?? (await db.course.create({ data: { name: courseName } }));
+      if (!existing) await audit({ actor: user, action: "master.course.create", entity: "Course", entityId: course.id, after: { name: course.name } });
+      rest.courseId = course.id;
+    }
+    for (const k of Object.keys(data)) delete data[k];
+    Object.assign(data, rest);
+  }
 
   if (kind === "session") {
     const { startDate, endDate } = data as { startDate: Date | null; endDate: Date | null };

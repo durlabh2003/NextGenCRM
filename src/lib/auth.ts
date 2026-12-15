@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import type { Role } from "@prisma/client";
 import { db } from "./db";
-import { SESSION_COOKIE, SESSION_TTL_SECONDS, signSessionToken, verifySessionToken } from "./session-token";
+import { SESSION_COOKIE, SESSION_TTL_SECONDS, passwordVersion, readSessionToken, signSessionToken } from "./session-token";
 
 export type SessionUser = {
   id: string;
@@ -16,8 +16,8 @@ export type SessionUser = {
   canUploadDocuments: boolean;
 };
 
-export async function createSession(userId: string) {
-  const token = await signSessionToken(userId);
+export async function createSession(userId: string, passwordHash: string) {
+  const token = await signSessionToken(userId, passwordHash);
   const jar = await cookies();
   jar.set(SESSION_COOKIE, token, {
     httpOnly: true,
@@ -36,13 +36,15 @@ export async function destroySession() {
 /** Loads the signed-in user fresh from the DB on every request (deactivation takes effect immediately). */
 export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   const jar = await cookies();
-  const userId = await verifySessionToken(jar.get(SESSION_COOKIE)?.value);
-  if (!userId) return null;
+  const session = await readSessionToken(jar.get(SESSION_COOKIE)?.value);
+  if (!session) return null;
   const u = await db.user.findUnique({
-    where: { id: userId },
+    where: { id: session.userId },
     include: { center: { select: { name: true, isActive: true } } },
   });
   if (!u || !u.isActive) return null;
+  // Password changed since this session was created → signed out (sessions from before this check carry no version)
+  if (session.pv && session.pv !== (await passwordVersion(u.passwordHash))) return null;
   // Users of a deactivated center lose access (Super Admin has no center)
   if (u.role !== "ADMIN" && u.center && !u.center.isActive) return null;
   return {

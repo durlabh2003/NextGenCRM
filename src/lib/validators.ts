@@ -216,7 +216,7 @@ export const centerInputSchema = z.object({
 
 export const RoleEnum = z.enum(["ADMIN", "CENTER", "COUNSELLOR"]);
 
-const password = z
+export const passwordSchema = z
   .string()
   .min(8, "At least 8 characters")
   .max(72)
@@ -230,7 +230,7 @@ export const userInputSchema = z.object({
   phone: optText(20),
   role: RoleEnum,
   centerId: optId,
-  password: password.optional(), // required on create, optional (reset) on edit
+  password: passwordSchema.optional(), // required on create, optional (reset) on edit
   isActive: checkbox,
   canCreateLeads: checkbox,
   canUploadDocuments: checkbox,
